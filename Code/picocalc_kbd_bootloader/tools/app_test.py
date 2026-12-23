@@ -26,7 +26,11 @@ class PMU:
         self.r = bytearray(256)
         self.r[0x00], self.r[0x03], self.r[0xA4] = 0x08, 0x4A, 77
         self.volt(3912)
-        self.off = False
+        self.r[0x90], self.r[0x62], self.r[0x64], self.r[0x18] = 0xC5, 11, 3, 0x0A
+        self.r[0x16] = 4
+        self.r[0x38], self.r[0x39], self.r[0x3A], self.r[0x3B] = 5010 >> 8, 5010 & 255, 4020 >> 8, 4020 & 255
+        self.r[0x3C], self.r[0x3D], self.r[0x01], self.r[0x20], self.r[0x21] = 7034 >> 8, 7034 & 255, 0x55, 1, 2
+        self.off = self.cycle = False
         self.ptr = None
 
     def volt(self, mv):
@@ -44,6 +48,7 @@ class PMU:
         else:
             self.r[self.ptr] = b
             self.off |= self.ptr == 0x10 and bool(b & 1)
+            self.cycle |= self.ptr == 0x10 and bool(b & 2)
         self.ptr += 1
 
     def rd(self):
@@ -433,6 +438,45 @@ def main():
     c.ms(2100)
     check('and they follow', struct.unpack('>H', c.r(0x11))[0] == 3401, c.r(0x11))
 
+    p = c.pmu.r
+    check('all supplies on after a reset, the other two left alone', p[0x90] == 0xFF and c.r(0x13) == b'\x13\x00', hex(p[0x90]))
+    c.write(0x93, 0x28)
+    c.ms(30)
+    check('two off', p[0x90] == 0xD7, hex(p[0x90]))
+    c.write(0x93, 0xC0)
+    c.ms(30)
+    check('all on again, bits 6 and 7 do nothing', p[0x90] == 0xFF, hex(p[0x90]))
+    check('charging: 500 mA, 4.2 V, as the power chip has it', c.r(0x14) == b'\x14\x0b', c.r(0x14))
+    c.write(0x94, 0xD0)
+    c.ms(30)
+    check('1000 mA, 4.0 V, paused', (p[0x62], p[0x64], p[0x18]) == (16, 1, 8), (p[0x62], p[0x64], p[0x18]))
+    c.write(0x94, 0x60)
+    c.ms(30)
+    check('goes on, the rest as it is', (p[0x62], p[0x64], p[0x18]) == (16, 1, 10), (p[0x62], p[0x64], p[0x18]))
+    for v in range(256):
+        c.write(0x94, v)
+        c.ms(12)
+        assert p[0x62] <= 16 and 1 <= p[0x64] <= 3, v
+    check('no value sets more than 1000 mA or 4.2 V', True)
+    p[0x64] = 4
+    c.ms(2100)
+    check('a limit set elsewhere shows as other', c.r(0x14)[1] >> 5 & 3 == 3)
+    check('USB limit: 1500 mA, as the power chip has it', c.r(0x16) == b'\x16\x04')
+    c.write(0x96, 1)
+    c.ms(30)
+    check('500 mA', p[0x16] == 1 and c.r(0x16) == b'\x16\x01')
+    c.write(0x96, 7)
+    c.ms(30)
+    check('nothing past 2000 mA', p[0x16] == 1 and c.r(0x16) == b'\x16\x01')
+    c.write(0x15)
+    v = c.read(10)
+    check('info', struct.unpack('>BHHbBBBB', v) == (0x15, 0, 4020, 34, 8, 0x55, 1, 2), v)
+    p[0] |= 0x20
+    c.ms(2100)
+    c.write(0x15)
+    check('USB voltage once it is plugged in', struct.unpack('>BH', c.read(10)[:3])[1] == 5010)
+    p[0] &= ~0x20
+
     c.keys = {(1, 3)}
     c.ms(60)
     c.keys = set()
@@ -448,7 +492,7 @@ def main():
     c.ms(50)
     check('power button, short: key 0x91', c.fifo() == [(1, 0x91)] and not c.pmu.off and c.pmu.r[0x49] == 0)
 
-    check('version', c.r(0x01) == b'\x00\x20')
+    check('version', c.r(0x01) == b'\x00\x21')
     check('0x10 reads back', c.r(0x10) == b'\x10\x00')
     c.write(0x90, 3)
     c.ms(30)
@@ -518,6 +562,13 @@ def main():
     check('power off waits', not c.pmu.off and c.r(0x0B)[0] == 0x0B)
     c.ms(200)
     check('then switches off', c.pmu.off and c.out('A', 13) == 0)
+
+    c = booted(image)
+    c.write(0x8E, 0x82)
+    c.ms(1900)
+    ok = not c.pmu.cycle
+    c.ms(200)
+    check('power cycle after 2 s', ok and c.pmu.cycle and not c.pmu.off)
 
     c = booted(image)
     check('power button held 6 s: the power chip switches off by itself', c.pmu.r[0x22] & 3 == 2 and c.pmu.r[0x27] >> 2 & 3 == 1)

@@ -7,8 +7,8 @@ without DIP switches or a USB cable, after one install over USB.
 - The bootloader builds with the STM32 core's arm-none-eabi-gcc 14.2.1 (xpack 14.2.1-1.1, 3.1 KB) and with clang/lld.
 - Reproducible: that gcc and arduino-cli 1.3.1 + core 2.10.0 rebuild the published bins byte for byte
   (arduino-cli also needs Arduino's own ctags 5.8; Universal Ctags mangles the .ino prototypes).
-- The app builds with arduino-cli 1.3.1 and STM32 core 2.10.0 at 0x08002000: 40,476 bytes, ending at
-  0x0800BE1C. The vector table is at 0x08002000, and `SystemInit()` sets VTOR to 0x08002000.
+- The app builds with arduino-cli 1.3.1 and STM32 core 2.10.0 at 0x08002000: 41,060 bytes, ending at
+  0x0800C064. The vector table is at 0x08002000, and `SystemInit()` sets VTOR to 0x08002000.
 - `mkimage.py combined` output passes the bootloader's own validity check (`bl_app_valid`).
 - `make hosttest` (27 checks) runs `kbdflash.py` against the real protocol code (`bl_core.c`), with a simulated
   flash, a noisy bus, stale bytes after short reads, and an app that must never be over-read.
@@ -17,7 +17,7 @@ without DIP switches or a USB cable, after one install over USB.
   See "Emulator results" below.
 - `bl_main.c` was reviewed against RM0008 for flash, IWDG, BKP and the I2C slave.
 
-- `tools/app_test.py` runs the built **app** in a model of the chip with the AXP2101 behind it (41 checks).
+- `tools/app_test.py` runs the built **app** in a model of the chip with the AXP2101 behind it (55 checks).
 
 Not exercised: anything on a real PicoCalc.
 
@@ -137,7 +137,7 @@ Typical cost of an update that changes a few functions: 2–5 page erases. Inter
 
 ## Emulator results
 
-`tools/emu_test.py` on the gcc build of the bootloader (3,148 bytes) and the real app (40,476 bytes, 40 pages):
+`tools/emu_test.py` on the gcc build of the bootloader (3,148 bytes) and the real app (41,060 bytes, 41 pages):
 
 | Scenario | Result |
 |---|---|
@@ -190,6 +190,7 @@ This is the only step that can't be undone from the Pico, so check each item bef
 3. `tools/mkimage.py combined build/kbd_bootloader.bin build/app/picocalc_keyboard.ino.bin -o kbd-combined.bin`
 4. DIP 1 on, connect USB-C, long-press power, and flash `kbd-combined.bin` at 0x08000000
    with STM32CubeProgrammer (UART). Then set DIP 1 off.
+   Without a PC, on the ESP32-P4 module: two wires and `micropython/kbduart.py` (steps in its docstring).
 5. Copy the app .bin and its `.crc32` sidecar to `/sd/kbd/last_good.bin` (+ `.crc32`), and `kbdflash.py` to the Pico.
 
 ## Updating from MicroPython

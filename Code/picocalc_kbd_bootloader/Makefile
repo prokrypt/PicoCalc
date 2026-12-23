@@ -36,6 +36,7 @@ clang:
 
 hosttest: build/libblcore.so
 	python3 tools/sim_test.py build/libblcore.so
+	python3 tools/uart_test.py
 
 # needs `pip install unicorn` and the app .bin (tools/build_app.sh); EMU_ARGS=--quick for a short run
 APP_BIN ?= build/app/picocalc_keyboard.ino.bin

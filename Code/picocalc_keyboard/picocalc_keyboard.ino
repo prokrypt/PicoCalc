@@ -45,7 +45,10 @@ uint8_t js_bits=0xff;// c64 joystick bits
 
 static int current_bat_pcnt = 0;
 static volatile uint16_t bat_mv = 0;
-static volatile uint8_t off_secs = 0;  // REG_ID_OFF: power off this long after off_at, 0: don't
+static volatile uint8_t off_secs = 0;  // REG_ID_OFF: power off this long after off_at, 0: don't; OFF_RESTART: and on again
+static volatile bool chg_set = false;  // REG_ID_CHG written, not passed on yet
+static volatile bool usb_set = false;  // the same for REG_ID_USB
+static uint8_t info[9];                // REG_ID_INFO
 static volatile unsigned long off_at = 0;
 
 unsigned long time_uptime_ms() { return millis(); }
@@ -188,7 +191,19 @@ void receiveEvent(int howMany) {
       write_buffer[0] = reg;
       write_buffer[1] = 1;
     }break;
+    case REG_ID_INFO: {
+      write_buffer[0] = reg;
+      memcpy(write_buffer + 1, info, sizeof(info));
+      write_buffer_len = 10;
+    }break;
+    case REG_ID_CHG:
+      if (is_write) chg_set = true;
+      // fall through
+    case REG_ID_USB:
+      if (is_write && reg == REG_ID_USB) usb_set = true;
+      // fall through
     case REG_ID_PWR:
+    case REG_ID_RAIL:
     case REG_ID_LED: {
       if (is_write) reg_set_value((enum reg_id)reg, rcv_data[1]);
       write_buffer[0] = reg;
@@ -317,11 +332,69 @@ void printPMU() {
   Serial1.println();
 }
 
-static void power_off() {
+// REG_ID_RAIL: the PMU's ALDO1-4, BLDO1 and BLDO2 are bits 0-5 of its register 0x90. The first call switches all on.
+static void rails_apply() {
+  static uint8_t now = 0xff;
+  uint8_t off = reg_get_value(REG_ID_RAIL) & 0x3f;
+  if (off == now) return;
+  int v = PMU.readRegister(0x90);
+  if (v >= 0 && PMU.writeRegister(0x90, (v & 0xc0) | (~off & 0x3f)) == 0) now = off;
+}
+
+// REG_ID_CHG to the PMU, else (every 2 s) back from it
+static void charge_apply(bool poll) {
+  noInterrupts();
+  bool set = chg_set;
+  uint8_t v = reg_get_value(REG_ID_CHG);
+  chg_set = false;
+  interrupts();
+  if (set) {
+    uint8_t ma = v & CHG_MA, cv = (v >> 5) & 3;
+    if (ma && ma <= 16) PMU.writeRegister(0x62, ma);
+    if (cv != 3) PMU.writeRegister(0x64, 3 - cv);  // 3: 4.2 V, 2: 4.1, 1: 4.0; more would harm the cells
+    if (v & CHG_PAUSE) PMU.disableCellbatteryCharge();
+    else PMU.enableCellbatteryCharge();
+  } else if (poll) {
+    int ma = PMU.readRegister(0x62), cv = PMU.readRegister(0x64), on = PMU.readRegister(0x18);
+    if (ma < 0 || cv < 0 || on < 0) return;
+    cv &= 7;
+    v = (ma & CHG_MA) | (cv >= 1 && cv <= 3 ? 3 - cv : 3) << 5 | (on & 2 ? 0 : CHG_PAUSE);
+    noInterrupts();
+    if (!chg_set) reg_set_value(REG_ID_CHG, v);
+    interrupts();
+  }
+}
+
+// REG_ID_USB, likewise
+static void usb_apply(bool poll) {
+  if (usb_set) {
+    usb_set = false;
+    uint8_t v = reg_get_value(REG_ID_USB);
+    if (v <= 5) PMU.writeRegister(0x16, v);
+    poll = true;
+  }
+  int v = poll ? PMU.readRegister(0x16) : -1;
+  noInterrupts();
+  if (v >= 0 && !usb_set) reg_set_value(REG_ID_USB, v & 7);
+  interrupts();
+}
+
+static void info_update() {
+  uint16_t usb = PMU.getVbusVoltage(), sys = PMU.getSystemVoltage();
+  int t = 22 + (7274 - (PMU.readRegister(0x3c) << 8 | PMU.readRegister(0x3d))) / 20;  // getTemperature(), without the float code
+  uint8_t b[7] = {(uint8_t)(usb >> 8), (uint8_t)usb, (uint8_t)(sys >> 8), (uint8_t)sys, (uint8_t)constrain(t, -128, 127),
+                  (uint8_t)PMU.readRegister(0x00), (uint8_t)PMU.readRegister(0x01)};
+  noInterrupts();
+  memcpy(info, b, sizeof(b));
+  interrupts();
+}
+
+static void power_off(bool restart) {
   digitalWrite(PA13, LOW);
   digitalWrite(PA14, LOW);
   PMU.setChargingLedMode(XPOWERS_CHG_LED_CTRL_CHG);
-  PMU.shutdown();
+  if (restart) PMU.reset();
+  else PMU.shutdown();
 }
 
 void check_pmu_int() {
@@ -331,12 +404,17 @@ void check_pmu_int() {
   
   noInterrupts();  // receiveEvent() writes both
   uint8_t secs = off_secs;
-  bool off = secs && millis() - off_at >= secs * 1000UL;
+  bool off = secs && millis() - off_at >= (secs & ~OFF_RESTART) * 1000UL;
   interrupts();
-  if (off) power_off();
+  if (off) power_off(secs & OFF_RESTART);
 
-  if (time_uptime_ms() - run_time > 2000) {
+  rails_apply();
+  bool poll = time_uptime_ms() - run_time > 2000;
+  charge_apply(poll);
+  usb_apply(poll);
+  if (poll) {
     run_time = millis();  // reset time
+    info_update();
     bat_mv = PMU.getBattVoltage();
     pcnt = PMU.getBatteryPercent();
     //Serial1.print("check_pmu_int:  ");Serial1.print(pcnt);Serial1.println();
@@ -594,7 +672,9 @@ void setup() {
   // cause abnormal charging
   PMU.setSysPowerDownVoltage(2800);
   PMU.disableTSPinMeasure();
-  // PMU.enableTemperatureMeasure();
+  PMU.enableTemperatureMeasure();  // the PMU's own
+  info[7] = PMU.readRegister(0x20);  // why it switched on, and off before that
+  info[8] = PMU.readRegister(0x21);
   PMU.enableBattDetection();
   PMU.enableVbusVoltageMeasure();
   PMU.enableBattVoltageMeasure();

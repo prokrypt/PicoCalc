@@ -24,6 +24,10 @@ enum reg_id
   REG_ID_PWR = 0x10, // PWR_* bits, all off at reset
   REG_ID_BATV = 0x11, // battery millivolts, high byte first; 0: no battery
   REG_ID_LED = 0x12, // low nibble: indicator LED, high nibble: charge LED; LED_*, 0 at reset
+  REG_ID_RAIL = 0x13, // RAIL_* bits: supplies that are off, all on at reset
+  REG_ID_CHG = 0x14, // charging, CHG_*
+  REG_ID_INFO = 0x15, // 10 bytes: 0x15, USB mV, system mV (high byte first), PMU deg C, its registers 0x00, 0x01, 0x20, 0x21
+  REG_ID_USB = 0x16, // most the USB input may draw: 0-5 = 100, 500, 900, 1000, 1500, 2000 mA; kept like CHG
   REG_ID_LAST,
 };
 
@@ -49,6 +53,19 @@ enum reg_id
 
 #define PWR_AMP_OFF     (1 << 0) // speaker amplifiers off
 #define PWR_WAKE_LINE   (1 << 1) // PC10 (the core module's GP9, needs a pull-up there) is low while keys wait in the FIFO
+
+#define OFF_RESTART     (1 << 7) // REG_ID_OFF: a power cycle instead, the low bits are the seconds
+
+#define RAIL_SD         (1 << 0) // the mainboard's SD slot
+#define RAIL_PSRAM      (1 << 1) // loses its contents
+#define RAIL_LCD        (1 << 2) // needs its setup again afterwards
+#define RAIL_PHONES     (1 << 3) // audio buffer; also the headphone detection's pull-up
+#define RAIL_LCD_BL     (1 << 4)
+#define RAIL_KEY_BL     (1 << 5)
+
+#define CHG_MA          0x1f     // 1-8: 25 mA each, 9-16: 300-1000 mA by 100; write 0: as it is
+// bits 5-6: up to 4.2, 4.1 or 4.0 V; write 3: as it is. The PMU keeps both while it has a battery, even switched off
+#define CHG_PAUSE       (1 << 7)
 
 // REG_ID_LED nibbles; the blinking ones only for the charge LED (the PMU does it)
 #define LED_AUTO        0        // this firmware decides: battery, charging
