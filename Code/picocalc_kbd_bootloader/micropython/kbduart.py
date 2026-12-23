@@ -1,14 +1,15 @@
 """kbduart: write the whole flash of the PicoCalc keyboard chip (STM32F103) from the ESP32-P4 module, through the
 chip's own serial loader. For the first install of the I2C bootloader; after that use kbdflash.py.
 
-Wires: J702 pin 4 (chip RX) to J703 pin 7 (GP28), J702 pin 5 (chip TX) to J702 pin 3 (GP0, here an input: usbrepl() off).
-Switch 1 on, reset button of the mainboard, switch 1 off again (else the CH340 drives the chip's RX as well). Then:
+Wires: J702 pin 4 (chip RX) to J703 pin 7 (GP28), best through 1 kOhm, J702 pin 5 (chip TX) to J702 pin 3 (GP0, here an
+input: usbrepl() off). Switch 1 on, reset button of the mainboard with no key held, switch 1 off again: while it is on,
+the CH340 drives the chip's RX as well. The keyboard is dead and the screen dark from the reset on, so over WiFi:
 
     import kbduart
     kbduart.probe()
     kbduart.backup('/sd/kbd/before.bin')                                  # reads only, 64 KB
     kbduart.flash('/sd/kbd/combined.bin', '/sd/kbd/before.bin', 'sha256') # erases only the pages that change
-    # the reset button starts the new firmware
+    # the reset button starts the new firmware; then take the wires off
 
 The chip's loader is in ROM: whatever breaks off, repeat from the reset button on. backup() needs a chip without read
 protection; removing the protection would erase it, so that isn't offered here.
@@ -38,7 +39,11 @@ def _xor(b):
 class Rom:
     def __init__(self, uart=None):
         if uart is None:
-            from machine import UART
+            import __main__
+            if getattr(__main__, '_p4_u', None):
+                raise Error('usbrepl() is on: it drives GP0')
+            from machine import Pin, UART
+            Pin(52, Pin.IN)
             uart = UART(2, 57600, bits=8, parity=0, stop=1, tx=21, rx=52, timeout=1000, timeout_char=20, rxbuf=1024)
         self.u = uart
         while uart.any():

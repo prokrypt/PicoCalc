@@ -570,6 +570,12 @@ def main():
     c.ms(200)
     check('then switches off', c.pmu.off and c.out('A', 13) == 0)
 
+    c = Chip(image)
+    c.ms(100)
+    c.until(lambda: c.out('A', 13) == 1, 'PA13')
+    c.ms(100)
+    check('charging and limits are readable at once', (c.r(0x14)[1], c.r(0x16)[1], c.r(0x17)[1]) == (0x0B, 4, 6))
+
     c = booted(image)
     c.write(0x8E, 0x82)
     c.ms(1900)

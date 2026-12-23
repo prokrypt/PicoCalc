@@ -728,6 +728,9 @@ void setup() {
     // 1%  ~= 3.4V
   PMU.setLowBatShutdownThreshold(1);  //This is related to the battery charging and discharging logic. If you're not sure what you're doing, please don't modify it, as it could damage the battery.
   
+  charge_apply(true);  // readable from the start, so that a read-change-write keeps the rest
+  fields_apply(true);
+
   run_time = 0;
   keycb_start = 1;
   low_bat();
