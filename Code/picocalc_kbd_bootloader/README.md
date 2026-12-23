@@ -3,7 +3,8 @@
 Lets MicroPython on the Pico update the keyboard chip (STM32F103R8, I2C 0x1F)
 without DIP switches or a USB cable, after one install over USB.
 
-**Status: untested on hardware.** What has been checked:
+**Status: runs on a PicoCalc with an ESP32-P4 module since 2026-12-23** (installed over USB, then updated to 0x22 over I2C:
+41 pages in 16 s). Not tried on a Pico. What else has been checked:
 - The bootloader builds with the STM32 core's arm-none-eabi-gcc 14.2.1 (xpack 14.2.1-1.1, 3.1 KB) and with clang/lld.
 - Reproducible: that gcc and arduino-cli 1.3.1 + core 2.10.0 rebuild the published bins byte for byte
   (arduino-cli also needs Arduino's own ctags 5.8; Universal Ctags mangles the .ino prototypes).
@@ -19,7 +20,15 @@ without DIP switches or a USB cable, after one install over USB.
 
 - `tools/app_test.py` runs the built **app** in a model of the chip with the AXP2101 behind it (62 checks).
 
-Not exercised: anything on a real PicoCalc.
+Lessons from the device:
+- The reset button (SW101) with DIP 1 on stopped the keyboard firmware, but the ROM loader answered only after a full power
+  cycle (power button 10-12 s, wait, 2 s). DIP 1 off and another power cycle start the new firmware.
+- While the battery charges, the USB port of the PC may stall: switch its power off, data only is enough.
+- On the P4, which doesn't restart with the chip, `flash()` can end in "bootloader stopped answering" after 5/5: the new app
+  already runs. Read register 0x01, then `kbdflash.autorecover()`.
+- Taking the batteries out resets the power chip's gauge to 0 %.
+
+Not exercised on hardware: a failed or interrupted update, the trial watchdog, `recover()`.
 
 ## Why a bootloader is needed
 
