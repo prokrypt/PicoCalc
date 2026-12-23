@@ -47,7 +47,7 @@ static int current_bat_pcnt = 0;
 static volatile uint16_t bat_mv = 0;
 static volatile uint8_t off_secs = 0;  // REG_ID_OFF: power off this long after off_at, 0: don't; OFF_RESTART: and on again
 static volatile bool chg_set = false;  // REG_ID_CHG written, not passed on yet
-static volatile bool usb_set = false;  // the same for REG_ID_USB
+static volatile bool field_set[2];     // the same for REG_ID_USB, REG_ID_CHG_TIME
 static uint8_t info[9];                // REG_ID_INFO
 static volatile unsigned long off_at = 0;
 
@@ -200,7 +200,8 @@ void receiveEvent(int howMany) {
       if (is_write) chg_set = true;
       // fall through
     case REG_ID_USB:
-      if (is_write && reg == REG_ID_USB) usb_set = true;
+    case REG_ID_CHG_TIME:
+      if (is_write && reg != REG_ID_CHG) field_set[reg == REG_ID_CHG_TIME] = true;
       // fall through
     case REG_ID_PWR:
     case REG_ID_RAIL:
@@ -365,18 +366,25 @@ static void charge_apply(bool poll) {
   }
 }
 
-// REG_ID_USB, likewise
-static void usb_apply(bool poll) {
-  if (usb_set) {
-    usb_set = false;
-    uint8_t v = reg_get_value(REG_ID_USB);
-    if (v <= 5) PMU.writeRegister(0x16, v);
-    poll = true;
+// The same for plain fields of one PMU register: REG_ID_USB and REG_ID_CHG_TIME
+static const struct { enum reg_id id; uint8_t pmu, shift, max; } fields[] = {{REG_ID_USB, 0x16, 0, 5}, {REG_ID_CHG_TIME, 0x67, 4, 7}};
+
+static void fields_apply(bool poll) {
+  for (int i = 0; i < 2; i++) {
+    bool set = field_set[i];
+    if (!set && !poll) continue;
+    field_set[i] = false;
+    uint8_t n = reg_get_value(fields[i].id);
+    int v = PMU.readRegister(fields[i].pmu);
+    if (v < 0) continue;
+    if (set && n <= fields[i].max) {
+      v = (v & ~(7 << fields[i].shift)) | n << fields[i].shift;
+      PMU.writeRegister(fields[i].pmu, v);
+    }
+    noInterrupts();
+    if (!field_set[i]) reg_set_value(fields[i].id, v >> fields[i].shift & 7);
+    interrupts();
   }
-  int v = poll ? PMU.readRegister(0x16) : -1;
-  noInterrupts();
-  if (v >= 0 && !usb_set) reg_set_value(REG_ID_USB, v & 7);
-  interrupts();
 }
 
 static void info_update() {
@@ -411,7 +419,7 @@ void check_pmu_int() {
   rails_apply();
   bool poll = time_uptime_ms() - run_time > 2000;
   charge_apply(poll);
-  usb_apply(poll);
+  fields_apply(poll);
   if (poll) {
     run_time = millis();  // reset time
     info_update();

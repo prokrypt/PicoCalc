@@ -27,7 +27,7 @@ class PMU:
         self.r[0x00], self.r[0x03], self.r[0xA4] = 0x08, 0x4A, 77
         self.volt(3912)
         self.r[0x90], self.r[0x62], self.r[0x64], self.r[0x18] = 0xC5, 11, 3, 0x0A
-        self.r[0x16] = 4
+        self.r[0x16], self.r[0x67] = 4, 0xE6
         self.r[0x38], self.r[0x39], self.r[0x3A], self.r[0x3B] = 5010 >> 8, 5010 & 255, 4020 >> 8, 4020 & 255
         self.r[0x3C], self.r[0x3D], self.r[0x01], self.r[0x20], self.r[0x21] = 7034 >> 8, 7034 & 255, 0x55, 1, 2
         self.off = self.cycle = False
@@ -468,6 +468,13 @@ def main():
     c.write(0x96, 7)
     c.ms(30)
     check('nothing past 2000 mA', p[0x16] == 1 and c.r(0x16) == b'\x16\x01')
+    check('charging time: 12 h', c.r(0x17) == b'\x17\x06')
+    c.write(0x97, 7)
+    c.ms(30)
+    check('20 h, the other bits stay', p[0x67] == 0xF6 and p[0x16] == 1, hex(p[0x67]))
+    c.write(0x97, 0)
+    c.ms(30)
+    check('no limit', p[0x67] == 0x86 and c.r(0x17) == b'\x17\x00', hex(p[0x67]))
     c.write(0x15)
     v = c.read(10)
     check('info', struct.unpack('>BHHbBBBB', v) == (0x15, 0, 4020, 34, 8, 0x55, 1, 2), v)

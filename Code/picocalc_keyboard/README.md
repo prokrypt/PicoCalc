@@ -22,8 +22,9 @@ All over I2C at 0x1F: write `[reg | 0x80, value]`, read 2 bytes after writing `[
 | 0x14 CHG | `[0x14, v]` | bits 0-4 charge current (1-8: 25 mA each, 9-16: 300-1000 mA, 0: as it is), bits 5-6 limit (0: 4.2 V, 1: 4.1, 2: 4.0, 3: as it is), bit 7 pause |
 | 0x15 INFO | 10 bytes: 0x15, USB mV, system mV, power chip °C (signed), its registers 0x00, 0x01, 0x20 (why on), 0x21 (why off) | |
 | 0x16 USB | `[0x16, n]` | most the USB-C input may draw, 0-5: 100, 500, 900, 1000, 1500, 2000 mA; the battery adds what is missing |
+| 0x17 CHG_TIME | `[0x17, n]` | charging gives up after 4-7: 5, 8, 12, 20 hours, 0-3: never |
 
-All but CHG, INFO and USB are 0 after a reset, which is how the firmware behaved before.
+All but CHG, INFO, USB and CHG_TIME are 0 after a reset, which is how the firmware behaved before.
 
 Power button: short press = key 0x91 pressed (as upstream), held 1.5 s = key 0x91 in state 2 (held): the module saves and
 writes OFF; if it does not, everything goes off 5 s later. Held 6 s: the AXP2101 cuts the power by itself. Shift + short press still power-cycles the Pico.

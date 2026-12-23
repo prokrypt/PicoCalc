@@ -28,6 +28,7 @@ enum reg_id
   REG_ID_CHG = 0x14, // charging, CHG_*
   REG_ID_INFO = 0x15, // 10 bytes: 0x15, USB mV, system mV (high byte first), PMU deg C, its registers 0x00, 0x01, 0x20, 0x21
   REG_ID_USB = 0x16, // most the USB input may draw: 0-5 = 100, 500, 900, 1000, 1500, 2000 mA; kept like CHG
+  REG_ID_CHG_TIME = 0x17, // charging gives up after: 4-7 = 5, 8, 12, 20 hours, 0-3: never; kept like CHG
   REG_ID_LAST,
 };
 
