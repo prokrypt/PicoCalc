@@ -22,6 +22,7 @@ come with a .crc32 sidecar (tools/mkimage.py writes it) and is checked against i
 read twice, before anything is touched.
 """
 import struct
+import sys
 
 try:
     from time import sleep_ms, ticks_ms, ticks_diff
@@ -87,7 +88,8 @@ def _say(msg):
 def _make_i2c(freq):
     from machine import I2C, Pin
     # timeout covers clock stretching while the bootloader erases a page (~20 ms)
-    return I2C(1, scl=Pin(7), sda=Pin(6), freq=freq, timeout=200000)
+    scl, sda = (49, 50) if sys.platform == 'esp32' else (7, 6)  # GP7/GP6 of the module's socket
+    return I2C(1, scl=Pin(scl), sda=Pin(sda), freq=freq, timeout=200000)
 
 
 class _Parked:
