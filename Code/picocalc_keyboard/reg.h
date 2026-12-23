@@ -19,8 +19,11 @@ enum reg_id
   REG_ID_BAT = 0x0b,// battery
   REG_ID_C64_MTX = 0x0c,// read c64 matrix
   REG_ID_C64_JS = 0x0d, // joystick io bits
-  // 0x0e is REG_ID_OFF (power off) in upstream v1.6: keep it free
+  REG_ID_OFF = 0x0e, // write n: power off in n seconds, 0 cancels (upstream v1.6: never under 6)
   REG_ID_BOOT = 0x0f, // write 0xB0: restart into the I2C bootloader; read: kbd_boot_flags() = 0xB0 | flags
+  REG_ID_PWR = 0x10, // PWR_* bits, all off at reset
+  REG_ID_BATV = 0x11, // battery millivolts, high byte first; 0: no battery
+  REG_ID_LED = 0x12, // low nibble: indicator LED, high nibble: charge LED; LED_*, 0 at reset
   REG_ID_LAST,
 };
 
@@ -43,6 +46,16 @@ enum reg_id
 #define KEY_CAPSLOCK    (1 << 5)
 #define KEY_NUMLOCK     (1 << 6)
 #define KEY_COUNT_MASK    0x1F  //0x1F == 31
+
+#define PWR_AMP_OFF     (1 << 0) // speaker amplifiers off
+#define PWR_WAKE_LINE   (1 << 1) // PC10 (the core module's GP8) is high while keys wait in the FIFO
+
+// REG_ID_LED nibbles; the blinking ones only for the charge LED (the PMU does it)
+#define LED_AUTO        0        // this firmware decides: battery, charging
+#define LED_OFF         1
+#define LED_ON          2
+#define LED_BLINK_1HZ   3
+#define LED_BLINK_4HZ   4
 
 #define VER_VAL       ((VERSION_MAJOR << 4) | (VERSION_MINOR << 0))
 

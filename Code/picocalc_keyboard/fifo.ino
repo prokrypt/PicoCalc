@@ -24,10 +24,12 @@ bool fifo_enqueue(const struct fifo_item item)
   if (fifo_self.count >= FIFO_SIZE)
     return false;
 
+  noInterrupts();  // fifo_dequeue() runs in the I2C interrupt
   fifo_self.fifo[fifo_self.write_idx++] = item;
 
   fifo_self.write_idx %= FIFO_SIZE;
   ++fifo_self.count;
+  interrupts();
 
   return true;
 }

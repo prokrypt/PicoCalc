@@ -17,6 +17,8 @@ without DIP switches or a USB cable, after one install over USB.
   See "Emulator results" below.
 - `bl_main.c` was reviewed against RM0008 for flash, IWDG, BKP and the I2C slave.
 
+- `tools/app_test.py` runs the built **app** in a model of the chip with the AXP2101 behind it (33 checks).
+
 Not exercised: anything on a real PicoCalc.
 
 ## Why a bootloader is needed

@@ -47,8 +47,28 @@ uint8_t io_matrix[9];//for IO matrix,last bytye is the restore key(c64 only)
 uint8_t js_bits=0xff;// c64 joystick bits
 
 static int current_bat_pcnt = 0;
+static volatile uint16_t bat_mv = 0;
+static volatile uint8_t off_secs = 0;  // REG_ID_OFF: power off this long after off_at, 0: don't
+static volatile unsigned long off_at = 0;
 
 unsigned long time_uptime_ms() { return millis(); }
+
+// 8 MHz from the internal oscillator, not the core's 64 MHz from the PLL: plenty for this, about a fifth of the current
+extern "C" void SystemClock_Config(void) {
+  RCC_ClkInitTypeDef clk = {};
+  clk.ClockType = RCC_CLOCKTYPE_HCLK | RCC_CLOCKTYPE_SYSCLK | RCC_CLOCKTYPE_PCLK1 | RCC_CLOCKTYPE_PCLK2;
+  clk.SYSCLKSource = RCC_SYSCLKSOURCE_HSI;
+  clk.AHBCLKDivider = RCC_SYSCLK_DIV1;
+  clk.APB1CLKDivider = RCC_HCLK_DIV1;
+  clk.APB2CLKDivider = RCC_HCLK_DIV1;
+  if (HAL_RCC_ClockConfig(&clk, FLASH_LATENCY_0) != HAL_OK) Error_Handler();
+}
+
+// delay(), but the CPU sleeps until the next interrupt (SysTick every ms, I2C, PMU)
+static void idle(uint32_t ms) {
+  uint32_t t = millis();
+  while (millis() - t < ms) __WFI();
+}
 
 void lock_cb(bool caps_changed, bool num_changed) {
   bool do_int = false;
@@ -162,6 +182,25 @@ void receiveEvent(int howMany) {
       write_buffer[0] = reg;
       write_buffer[1] = kbd_boot_flags();
     }break;
+    case REG_ID_OFF: {
+      if (is_write && howMany == 2) {  // never from a cut-off write
+        off_at = millis();
+        off_secs = rcv_data[1];
+      }
+      write_buffer[0] = reg;
+      write_buffer[1] = 1;
+    }break;
+    case REG_ID_PWR:
+    case REG_ID_LED: {
+      if (is_write) reg_set_value((enum reg_id)reg, rcv_data[1]);
+      write_buffer[0] = reg;
+      write_buffer[1] = reg_get_value((enum reg_id)reg);
+    }break;
+    case REG_ID_BATV: {
+      uint16_t mv = bat_mv;
+      write_buffer[0] = mv >> 8;
+      write_buffer[1] = mv;
+    }break;
     case REG_ID_KEY: {
       write_buffer[0] = fifo_count();
       write_buffer[0] |= keyboard_get_numlock()  ? KEY_NUMLOCK  : 0x00;
@@ -254,13 +293,27 @@ void printPMU() {
   Serial1.println();
 }
 
+static void power_off() {
+  digitalWrite(PA13, LOW);
+  digitalWrite(PA14, LOW);
+  PMU.setChargingLedMode(XPOWERS_CHG_LED_CTRL_CHG);
+  PMU.shutdown();
+}
+
 void check_pmu_int() {
   int pcnt;
 
   if (!pmu_online) return;
   
+  noInterrupts();  // receiveEvent() writes both
+  uint8_t secs = off_secs;
+  bool off = secs && millis() - off_at >= secs * 1000UL;
+  interrupts();
+  if (off) power_off();
+
   if (time_uptime_ms() - run_time > 2000) {
     run_time = millis();  // reset time
+    bat_mv = PMU.getBattVoltage();
     pcnt = PMU.getBatteryPercent();
     //Serial1.print("check_pmu_int:  ");Serial1.print(pcnt);Serial1.println();
     if (pcnt < 0) {  // disconnect
@@ -356,6 +409,8 @@ void check_pmu_int() {
         Wire.onRequest(requestEvent);  // Re-register request event
         delay(100);
         digitalWrite(PA13, HIGH);
+      } else {
+        key_cb(KEY_POWER, KEY_STATE_PRESSED);
       }
       Serial1.println("isPekeyShortPress");
       // enterPmuSleep();
@@ -374,13 +429,7 @@ void check_pmu_int() {
 
     if (PMU.isPekeyLongPressIrq()) {
       Serial1.println("isPekeyLongPress");
-      //Serial1.println("write pmu data buffer .");
-      //uint8_t data[4] = {1, 2, 3, 4};
-      //PMU.writeDataBuffer(data, XPOWERS_AXP2101_DATA_BUFFER_SIZE);
-      digitalWrite(PA13, LOW);
-      digitalWrite(PA14, LOW);
-      PMU.setChargingLedMode(XPOWERS_CHG_LED_CTRL_CHG);
-      PMU.shutdown();
+      key_cb(KEY_POWER, KEY_STATE_HOLD);  // the module saves, then writes REG_ID_OFF; 6 s forces it off (setup())
     }
 
     if (PMU.isPekeyNegativeIrq()) {
@@ -530,7 +579,12 @@ void setup() {
   PMU.enableBattVoltageMeasure();
   PMU.enableSystemVoltageMeasure();
   
-  PMU.setChargingLedMode(XPOWERS_CHG_LED_CTRL_CHG);
+  charge_led(XPOWERS_CHG_LED_CTRL_CHG);
+
+  // Power button held 1.5 s: PKEY_LONG_IRQ. 6 s: the PMU cuts the power by itself, whatever hangs
+  PMU.setPowerKeyPressOffTime(1);
+  PMU.setLongPressPowerOFF();
+  PMU.enableLongPressShutdown();
 
   pinMode(pmu_irq_pin, INPUT_PULLUP);
   attachInterrupt(pmu_irq_pin, set_pmu_flag, FALLING);
@@ -574,16 +628,26 @@ void setup() {
 //hp headphone
 void check_hp_det(){
   int v = digitalRead(PC12);
+  pinMode(PA14, OUTPUT);  // upstream e36ee96, for the CKS32 clone
   if(v == HIGH) {
     if( head_phone_status != v ) {
       Serial1.println("HeadPhone detected");
     }
     digitalWrite(PA14,LOW);
   }else{
-    digitalWrite(PA14,HIGH);
+    digitalWrite(PA14, reg_is_bit_set(REG_ID_PWR, PWR_AMP_OFF) ? LOW : HIGH);
   }
   head_phone_status = v;
   
+}
+
+// REG_ID_PWR's wake line
+void check_wake_line() {
+  static uint8_t last = 0;
+  uint8_t on = reg_is_bit_set(REG_ID_PWR, PWR_WAKE_LINE);
+  if (on != last) pinMode(PC10, on ? OUTPUT : INPUT);
+  if (on) digitalWrite(PC10, fifo_count() ? HIGH : LOW);
+  last = on;
 }
 
 void resetI2C() {
@@ -611,6 +675,8 @@ void loop() {
   check_pmu_int();
   keyboard_process();
   check_hp_det();
+  check_wake_line();
+  led_apply();
   kbd_boot_poll();
-  delay(10);
+  idle(10);
 }
