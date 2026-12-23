@@ -373,7 +373,7 @@ static void fields_apply(bool poll) {
   for (int i = 0; i < 2; i++) {
     bool set = field_set[i];
     if (!set && !poll) continue;
-    field_set[i] = false;
+    if (set) field_set[i] = false;
     uint8_t n = reg_get_value(fields[i].id);
     int v = PMU.readRegister(fields[i].pmu);
     if (v < 0) continue;
