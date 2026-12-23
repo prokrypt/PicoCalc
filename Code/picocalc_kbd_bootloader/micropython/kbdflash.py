@@ -85,11 +85,11 @@ def _say(msg):
     print('[kbd] ' + msg)
 
 
-def _make_i2c(freq):
+def _make_i2c(freq, timeout=200000):
     from machine import I2C, Pin
     # timeout covers clock stretching while the bootloader erases a page (~20 ms)
     scl, sda = (49, 50) if sys.platform == 'esp32' else (7, 6)  # GP7/GP6 of the module's socket
-    return I2C(1, scl=Pin(scl), sda=Pin(sda), freq=freq, timeout=200000)
+    return I2C(1, scl=Pin(scl), sda=Pin(sda), freq=freq, timeout=timeout)
 
 
 class _Parked:
@@ -120,7 +120,7 @@ def _unpark_keyboard(parked, restore_freq):
         return
     kb, saved = parked
     try:
-        kb.i2c = _make_i2c(restore_freq)  # our I2C(1) re-init changed the bus speed
+        kb.i2c = _make_i2c(restore_freq, 50000)  # machine.I2C's own timeout; our I2C(1) re-init changed the bus speed
     except Exception:
         kb.i2c = saved
 
