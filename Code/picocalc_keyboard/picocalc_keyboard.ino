@@ -243,11 +243,17 @@ static void i2c_begin() {
 // The slave can hang with BUSY set after a disturbed transfer. The longest real one (C64 matrix at 10 kHz) takes 12 ms.
 static void check_i2c() {
   static unsigned long idle_at = 0;
-  if (!(I2C1->SR2 & I2C_SR2_BUSY)) {
+  static bool down = false;
+  if (!down && !(I2C1->SR2 & I2C_SR2_BUSY)) {
     idle_at = millis();
-  } else if (millis() - idle_at > 1000) {
+  } else if (!down && millis() - idle_at > 1000) {
     Wire.end();
+    pinMode(PB8, INPUT_PULLUP);
+    pinMode(PB9, INPUT_PULLUP);
+    down = true;
+  } else if (down && digitalRead(PB8) && digitalRead(PB9)) {  // Wire.begin() clocks SCL push-pull if someone else holds SDA
     i2c_begin();
+    down = false;
     idle_at = millis();
   }
 }

@@ -163,7 +163,7 @@ class Chip:
             if image[i:i + 2] == b'\x30\xbf':
                 uc.hook_add(UC_HOOK_CODE, self._wfi, begin=BASE + i, end=BASE + i)
         self.reg, self.odr, self.iser = {}, dict(A=0, B=0, C=0, D=0), [0, 0]
-        self.keys, self.hp = set(), 0
+        self.keys, self.hp, self.sda = set(), 0, 1
         self.cycles = self.slept = 0.0
         self.tick_at, self.load, self.csr, self.ticks = None, 0, 0, 0
         self.exti = 0
@@ -322,6 +322,8 @@ class Chip:
                     o = int(not any(r == n and self.out('C', c) == 0 for c, r in self.keys))
                 elif port == 'C' and n == 9:
                     o = self.pc9
+                elif port == 'B' and n == 9:
+                    o = self.sda
                 elif port == 'C' and n == 12:
                     o = self.hp
             v |= o << n
@@ -486,7 +488,11 @@ def main():
     c.i1.busy = True
     c.ms(500)
     check('a transfer is left alone', c.i1.busy)
-    c.ms(600)
+    c.sda = 0
+    c.ms(700)
+    check('a hung I2C slave lets go, and waits while someone else holds the bus', not c.i1.cr1 & 1 and c.out('B', 8) is None)
+    c.sda = 1
+    c.ms(50)
     check('a hung I2C slave comes back', not c.i1.busy and c.r(0x0B)[0] == 0x0B)
     c.hp = 1
     c.ms(30)
