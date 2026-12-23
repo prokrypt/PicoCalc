@@ -48,7 +48,7 @@ enum reg_id
 #define KEY_COUNT_MASK    0x1F  //0x1F == 31
 
 #define PWR_AMP_OFF     (1 << 0) // speaker amplifiers off
-#define PWR_WAKE_LINE   (1 << 1) // PC10 (the core module's GP8) is high while keys wait in the FIFO
+#define PWR_WAKE_LINE   (1 << 1) // PC10 (the core module's GP9, needs a pull-up there) is low while keys wait in the FIFO
 
 // REG_ID_LED nibbles; the blinking ones only for the charge LED (the PMU does it)
 #define LED_AUTO        0        // this firmware decides: battery, charging

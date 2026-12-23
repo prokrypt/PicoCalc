@@ -4,9 +4,6 @@
 
 #include <Wire.h>
 
-unsigned long lastActivityTime = 0;
-const unsigned long inactivityTimeout = 2000;
-
 #include "XPowersLib.h"
 //---------------------------------------
 #include "backlight.h"
@@ -127,8 +124,6 @@ void receiveEvent(int howMany) {
   uint8_t rcv_data[2];  // max size 2, protocol defined
   uint8_t rcv_idx;
 
-  lastActivityTime = millis();
-
   if (Wire.available() < 1) return;
 
   rcv_idx = 0;
@@ -142,7 +137,7 @@ void receiveEvent(int howMany) {
     }
   }
 
-  const bool is_write = (rcv_data[0] & WRITE_MASK);
+  const bool is_write = (rcv_data[0] & WRITE_MASK) && howMany == 2;  // a cut-off write only reads
   const uint8_t reg = (rcv_data[0] & ~WRITE_MASK);
 
   write_buffer[0] = 0;
@@ -150,6 +145,9 @@ void receiveEvent(int howMany) {
   write_buffer_len = 2;
   
   switch (reg) {
+    case REG_ID_VER: {
+      write_buffer[1] = FW_VERSION;
+    } break;
     case REG_ID_FIF: {
       const struct fifo_item item = fifo_dequeue();
       write_buffer[0] = (uint8_t)item.state;
@@ -183,7 +181,7 @@ void receiveEvent(int howMany) {
       write_buffer[1] = kbd_boot_flags();
     }break;
     case REG_ID_OFF: {
-      if (is_write && howMany == 2) {  // never from a cut-off write
+      if (is_write) {
         off_at = millis();
         off_secs = rcv_data[1];
       }
@@ -231,6 +229,26 @@ void requestEvent() {
     Wire.write(write_buffer,write_buffer_len );
   } else {
     Wire.write((uint8_t)0); // Send something minimal to avoid stalling
+  }
+}
+
+static void i2c_begin() {
+  Wire.setSDA(PB9);
+  Wire.setSCL(PB8);
+  Wire.begin(SLAVE_ADDRESS);
+  Wire.onReceive(receiveEvent);
+  Wire.onRequest(requestEvent);
+}
+
+// The slave can hang with BUSY set after a disturbed transfer. The longest real one (C64 matrix at 10 kHz) takes 12 ms.
+static void check_i2c() {
+  static unsigned long idle_at = 0;
+  if (!(I2C1->SR2 & I2C_SR2_BUSY)) {
+    idle_at = millis();
+  } else if (millis() - idle_at > 1000) {
+    Wire.end();
+    i2c_begin();
+    idle_at = millis();
   }
 }
 
@@ -397,16 +415,9 @@ void check_pmu_int() {
     if (PMU.isPekeyShortPressIrq()) {
       if (keyboard_is_shift_held()){
         digitalWrite(PA13, LOW);
-        // Reset I2C
-        Wire.end();  // Stop the I2C bus
-        // Reinitialize I2C with the same settings
+        Wire.end();
         delay(10);
-        Wire.setSDA(PB9);
-        Wire.setSCL(PB8);
-        Wire.begin(SLAVE_ADDRESS);
-  //      Wire.setClock(10000);  // Reset to 10 kHz clock speed
-        Wire.onReceive(receiveEvent);  // Re-register receive event
-        Wire.onRequest(requestEvent);  // Re-register request event
+        i2c_begin();
         delay(100);
         digitalWrite(PA13, HIGH);
       } else {
@@ -429,7 +440,11 @@ void check_pmu_int() {
 
     if (PMU.isPekeyLongPressIrq()) {
       Serial1.println("isPekeyLongPress");
-      key_cb(KEY_POWER, KEY_STATE_HOLD);  // the module saves, then writes REG_ID_OFF; 6 s forces it off (setup())
+      key_cb(KEY_POWER, KEY_STATE_HOLD);  // the module saves and writes REG_ID_OFF
+      if (!off_secs && millis() > 10000) {  // off all the same if it doesn't; not for the press that switched it on
+        off_at = millis();
+        off_secs = 5;
+      }
     }
 
     if (PMU.isPekeyNegativeIrq()) {
@@ -490,6 +505,9 @@ void check_pmu_int() {
  * PC8 keyboard_bl
  */
 void setup() {
+  // PA13/PA14 start as debug pins; on some chips the core's own release fails: no speakers (upstream issue 51)
+  __HAL_RCC_AFIO_CLK_ENABLE();
+  __HAL_AFIO_REMAP_SWJ_DISABLE();
   pinMode(PA13, OUTPUT);  // pico enable
   digitalWrite(PA13, LOW);
   reg_init();
@@ -498,16 +516,13 @@ void setup() {
 
   Serial1.begin(115200);
 
-  Wire.setSDA(PB9);
-  Wire.setSCL(PB8);
-  Wire.begin(SLAVE_ADDRESS);
-//  Wire.setClock(10000); //It is important to set to 10Khz
-  Wire.onReceive(receiveEvent);  // register event
-  Wire.onRequest(requestEvent);
+  i2c_begin();
 
-  // no delay here
-   
-  bool result = PMU.begin(Wire2, AXP2101_SLAVE_ADDRESS, i2c_sda, i2c_scl);
+  bool result = false;
+  for (int i = 0; i < 5 && !result; i++) {  // without the PMU there is no power button and no low battery switch-off
+    if (i) delay(20);
+    result = PMU.begin(Wire2, AXP2101_SLAVE_ADDRESS, i2c_sda, i2c_scl);
+  }
 
   if (result == false) {
     Serial1.println("PMU is not online...");
@@ -645,34 +660,14 @@ void check_hp_det(){
 void check_wake_line() {
   static uint8_t last = 0;
   uint8_t on = reg_is_bit_set(REG_ID_PWR, PWR_WAKE_LINE);
-  if (on != last) pinMode(PC10, on ? OUTPUT : INPUT);
-  if (on) digitalWrite(PC10, fifo_count() ? HIGH : LOW);
+  if (on) digitalWrite(PC10, fifo_count() ? LOW : HIGH);
+  if (on != last) pinMode(PC10, on ? OUTPUT_OPEN_DRAIN : INPUT);  // never feeds current into the module
   last = on;
 }
 
-void resetI2C() {
-  //nah
-  return;
-  // Reset Wire (I2C) if no activity for 2 seconds
-  Wire.end();  // Stop the I2C bus
-
-  Wire.setSDA(PB9);
-  Wire.setSCL(PB8);
-  Wire.begin(SLAVE_ADDRESS);
-//  Wire.setClock(10000);//It is important to set to 10Khz
-  Wire.onReceive(receiveEvent);  // register event
-  Wire.onRequest(requestEvent);
-
-  Serial.println("I2C bus has been reset due to inactivity.");
-}
-
 void loop() {
-  /*
-  if (millis() - lastActivityTime > inactivityTimeout) {
-    resetI2C();
-  }
-  */
   check_pmu_int();
+  check_i2c();
   keyboard_process();
   check_hp_det();
   check_wake_line();

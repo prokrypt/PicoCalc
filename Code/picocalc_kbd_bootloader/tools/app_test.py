@@ -355,6 +355,8 @@ class Chip:
             self.odr[p] = v if o == 0x0C else (self.odr[p] | v & 0xFFFF) & ~(v >> 16) if o == 0x10 else self.odr[p] & ~v
         elif a == 0x40010414:
             self.exti &= ~v
+        elif a == 0x40021010 and v >> 21 & 1:   # RCC resets I2C1
+            self.i1.__init__()
         else:
             assert not 0x40022000 <= a < 0x40022400 or a == 0x40022000, 'flash controller written: %08x' % a
             self.reg[a] = v
@@ -444,18 +446,19 @@ def main():
     c.ms(50)
     check('power button, short: key 0x91', c.fifo() == [(1, 0x91)] and not c.pmu.off and c.pmu.r[0x49] == 0)
 
+    check('version', c.r(0x01) == b'\x00\x20')
     check('0x10 reads back', c.r(0x10) == b'\x10\x00')
     c.write(0x90, 3)
     c.ms(30)
-    check('amplifiers off, wake line low', (c.out('A', 14), c.out('C', 10)) == (0, 0))
+    check('amplifiers off, wake line released', (c.out('A', 14), c.out('C', 10)) == (0, 1) and c.mode('C', 10) & 12 == 4)
     c.keys = {(1, 3)}
     c.ms(60)
-    check('wake line high while a key waits', c.out('C', 10) == 1)
+    check('wake line low while a key waits', c.out('C', 10) == 0)
     c.keys = set()
     c.ms(60)
     c.fifo()
     c.ms(30)
-    check('low once it is read', c.out('C', 10) == 0)
+    check('released once it is read', c.out('C', 10) == 1)
     c.write(0x90, 0)
     c.ms(30)
     check('all back', (c.out('A', 14), c.out('C', 10)) == (1, None))
@@ -469,12 +472,22 @@ def main():
     c.pmu.r[0xA4] = 15
     c.ms(2500)
     check('indicator on and charge LED off, low battery or not', c.out('C', 13) == 0 and chg() == auto, (auto, chg()))
+    c.pmu.r[0xA4] = 1
+    c.ms(2500)
+    check('but the 1 % warning shows', chg() != auto)
+    c.pmu.r[0xA4] = 15
     c.write(0x92, 0)
+    c.ms(2500)
     c.ms(30)
     check('automatic again: a low battery puts the indicator out and the charge LED on', c.out('C', 13) == 1 and chg() != auto)
     c.pmu.r[0xA4] = 77
     c.ms(2500)
     check('and a good one the other way round', c.out('C', 13) == 0 and chg() == auto)
+    c.i1.busy = True
+    c.ms(500)
+    check('a transfer is left alone', c.i1.busy)
+    c.ms(600)
+    check('a hung I2C slave comes back', not c.i1.busy and c.r(0x0B)[0] == 0x0B)
     c.hp = 1
     c.ms(30)
     check('headphones: amplifiers off', c.out('A', 14) == 0)
@@ -483,7 +496,10 @@ def main():
     check('0x0E can be asked without switching off', c.r(0x0E) == b'\x0e\x01')
     c.ms(3000)
     check('still on', not c.pmu.off)
-    c.write(0x8E)
+    for r in 0x85, 0x8A, 0x90, 0x92, 0x8E:
+        was = c.r(r & 0x7F)
+        c.write(r)
+        assert c.r(r & 0x7F) == was, hex(r)
     c.ms(3000)
     check('nor by a write that was cut off', not c.pmu.off)
     c.write(0x8E, 2)
@@ -502,6 +518,13 @@ def main():
     c.pmu.r[0x49] |= LONG
     c.ms(3000)
     check('held 1.5 s: key 0x91 as held, the module decides', c.fifo() == [(2, 0x91)] and not c.pmu.off)
+    c.ms(8000)
+    check('and the press that switched it on switches nothing off', not c.pmu.off)
+    c.pmu.r[0x49] |= LONG
+    c.ms(4000)
+    check('later on it waits for the module', not c.pmu.off)
+    c.ms(1200)
+    check('and switches off without its answer', c.pmu.off)
 
     c = booted(image)
     c.pmu.r[0xA4] = 0
