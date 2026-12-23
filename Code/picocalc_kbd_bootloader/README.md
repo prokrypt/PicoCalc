@@ -190,6 +190,10 @@ This is the only step that can't be undone from the Pico, so check each item bef
 3. `tools/mkimage.py combined build/kbd_bootloader.bin build/app/picocalc_keyboard.ino.bin -o kbd-combined.bin`
 4. DIP 1 on, connect USB-C, long-press power, and flash `kbd-combined.bin` at 0x08000000
    with STM32CubeProgrammer (UART). Then set DIP 1 off.
+   On Linux `kbduart.py` does the same without CubeProgrammer, with a backup first and only changed pages erased
+   (switch 1 stays on until the end):
+   `python3 -c "import serial, kbduart as k; S = type('S', (serial.Serial,), {'any': lambda s: s.in_waiting}); u = S('/dev/ttyUSB0', 57600, parity='E', timeout=1); k.backup('before.bin', u)"`,
+   then `k.flash('kbd-combined.bin', 'before.bin', SHA256, u)` the same way.
    Without a PC, on the ESP32-P4 module: two wires and `micropython/kbduart.py` (steps in its docstring).
 5. Copy the app .bin and its `.crc32` sidecar to `/sd/kbd/last_good.bin` (+ `.crc32`), and `kbdflash.py` to the Pico.
 
