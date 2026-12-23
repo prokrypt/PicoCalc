@@ -12,7 +12,7 @@ All over I2C at 0x1F: write `[reg | 0x80, value]`, read 2 bytes after writing `[
 
 | Reg | Read | Write |
 |---|---|---|
-| 0x01 VER | `[0, 0x21]` (upstream: 0x16, 0x17) | |
+| 0x01 VER | `[0, 0x22]` (upstream: 0x16, 0x17) | |
 | 0x0E OFF | `[0x0E, 1]` | seconds until everything switches off, 0 cancels (upstream v1.6 has it too, but blocks and never waits under 6 s); bit 7: a power cycle instead |
 | 0x0F BOOT | `[0x0F, 0xB0 \| flags]` | 0xB0: restart into the I2C bootloader (`../picocalc_kbd_bootloader`) |
 | 0x10 PWR | `[0x10, bits]` | bit 0: speaker amplifiers off; bit 1: PC10 (module GP9, with a pull-up there) low while keys wait, open drain |

@@ -499,7 +499,7 @@ def main():
     c.ms(50)
     check('power button, short: key 0x91', c.fifo() == [(1, 0x91)] and not c.pmu.off and c.pmu.r[0x49] == 0)
 
-    check('version', c.r(0x01) == b'\x00\x21')
+    check('version', c.r(0x01) == b'\x00\x22')
     check('0x10 reads back', c.r(0x10) == b'\x10\x00')
     c.write(0x90, 3)
     c.ms(30)
@@ -525,10 +525,16 @@ def main():
     c.pmu.r[0xA4] = 15
     c.ms(2500)
     check('indicator on and charge LED off, low battery or not', c.out('C', 13) == 0 and chg() == auto, (auto, chg()))
+    c.pmu.r[0xA4] = 0
+    c.pmu.volt(3912)
+    c.ms(2500)
+    check('no warning at 0 % and 3.9 V: the gauge just started', chg() == auto)
     c.pmu.r[0xA4] = 1
+    c.pmu.volt(3450)
     c.ms(2500)
     check('but the 1 % warning shows', chg() != auto)
     c.pmu.r[0xA4] = 15
+    c.pmu.volt(3912)
     c.write(0x92, 0)
     c.ms(2500)
     c.ms(30)
@@ -603,8 +609,13 @@ def main():
     c.ms(8200)
     check('one 0 % reading does not switch off', not c.pmu.off)
     c.pmu.r[0xA4] = 0
-    c.ms(10300)
-    check('0 % for 10 s does', c.pmu.off)
+    c.ms(20000)
+    check('nor 0 % for 20 s at 3.9 V', not c.pmu.off)
+    c.pmu.volt(3400)
+    c.ms(6000)
+    check('nor 6 s at 3.4 V', not c.pmu.off)
+    c.ms(4300)
+    check('0 % for 10 s at 3.4 V does', c.pmu.off)
 
     c = booted(image)
     c.reg[0x40006C08] = 0

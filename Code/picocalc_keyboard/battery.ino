@@ -69,13 +69,15 @@ void show_bat_segs(){
 
 void low_bat(){
   static uint8_t zeros = 0;  // readings of 0 % in a row: a single one can be wrong
+  // after the batteries were out the gauge starts again at 0 % whatever they hold: "empty" needs a low voltage as well
+  bool low = PMU.getBattVoltage() < 3500;
   if(PMU.isBatteryConnect() && !PMU.isCharging()){
     int pcnt = PMU.getBatteryPercent();
-    if(pcnt != 0) zeros = 0;
+    if(pcnt != 0 || !low) zeros = 0;
      if(pcnt <= LOW_BAT_VAL){
       //This is related to the battery charging and discharging logic. If you're not sure what you're doing, please don't modify it, as it could damage the battery.
         indicator_led_off();      
-        if(pcnt <= 1) {//This is related to the battery charging and discharging logic. If you're not sure what you're doing, please don't modify it, as it could damage the battery.
+        if(pcnt <= 1 && low) {//This is related to the battery charging and discharging logic. If you're not sure what you're doing, please don't modify it, as it could damage the battery.
           charge_led(XPOWERS_CHG_LED_BLINK_4HZ);
           if(pcnt==0 && ++zeros >= 4){//This is related to the battery charging and discharging logic. If you're not sure what you're doing, please don't modify it, as it could damage the battery.
             PMU.shutdown();//This is related to the battery charging and discharging logic. If you're not sure what you're doing, please don't modify it, as it could damage the battery.
