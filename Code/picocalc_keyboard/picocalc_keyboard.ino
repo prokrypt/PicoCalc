@@ -351,7 +351,7 @@ static void charge_apply(bool poll) {
   interrupts();
   if (set) {
     uint8_t ma = v & CHG_MA, cv = (v >> 5) & 3;
-    if (ma && ma <= 16) PMU.writeRegister(0x62, ma);
+    if (ma && (ma <= 16 || ma == CHG_1300)) PMU.writeRegister(0x62, ma);
     if (cv != 3) PMU.writeRegister(0x64, 3 - cv);  // 3: 4.2 V, 2: 4.1, 1: 4.0; more would harm the cells
     if (v & CHG_PAUSE) PMU.disableCellbatteryCharge();
     else PMU.enableCellbatteryCharge();

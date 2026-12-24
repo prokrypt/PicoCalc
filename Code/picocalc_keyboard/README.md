@@ -12,14 +12,14 @@ All over I2C at 0x1F: write `[reg | 0x80, value]`, read 2 bytes after writing `[
 
 | Reg | Read | Write |
 |---|---|---|
-| 0x01 VER | `[0, 0x22]` (upstream: 0x16, 0x17) | |
+| 0x01 VER | `[0, 0x23]` (upstream: 0x16, 0x17) | |
 | 0x0E OFF | `[0x0E, 1]` | seconds until everything switches off, 0 cancels (upstream v1.6 has it too, but blocks and never waits under 6 s); bit 7: a power cycle instead |
 | 0x0F BOOT | `[0x0F, 0xB0 \| flags]` | 0xB0: restart into the I2C bootloader (`../picocalc_kbd_bootloader`) |
 | 0x10 PWR | `[0x10, bits]` | bit 0: speaker amplifiers off; bit 1: PC10 (module GP9, with a pull-up there) low while keys wait, open drain |
 | 0x11 BATV | battery mV, high byte first; 0: no battery | |
 | 0x12 LED | `[0x12, v]` | low nibble: indicator LED, high nibble: charge LED. 0 automatic, 1 off, 2 on; charge LED also 3 slow, 4 fast blink |
 | 0x13 RAIL | `[0x13, bits]` | supplies to switch off: bit 0 SD slot, 1 PSRAM, 2 LCD, 3 headphone output, 4 LCD light, 5 keyboard light |
-| 0x14 CHG | `[0x14, v]` | bits 0-4 charge current (1-8: 25 mA each, 9-16: 300-1000 mA, 0: as it is), bits 5-6 limit (0: 4.2 V, 1: 4.1, 2: 4.0, 3: as it is), bit 7 pause |
+| 0x14 CHG | `[0x14, v]` | bits 0-4 charge current (1-8: 25 mA each, 9-16: 300-1000 mA, 19: 1300 mA, what the chip starts with (from 0x23), 0 and the rest: as it is), bits 5-6 limit (0: 4.2 V, 1: 4.1, 2: 4.0, 3: as it is), bit 7 pause |
 | 0x15 INFO | 10 bytes: 0x15, USB mV, system mV, power chip °C (signed), its registers 0x00, 0x01, 0x20 (why on), 0x21 (why off) | |
 | 0x16 USB | `[0x16, n]` | most the USB-C input may draw, 0-5: 100, 500, 900, 1000, 1500, 2000 mA; the battery adds what is missing |
 | 0x17 CHG_TIME | `[0x17, n]` | charging gives up after 4-7: 5, 8, 12, 20 hours, 0-3: never |

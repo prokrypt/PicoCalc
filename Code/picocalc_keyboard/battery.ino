@@ -70,7 +70,8 @@ void show_bat_segs(){
 void low_bat(){
   static uint8_t zeros = 0;  // readings of 0 % in a row: a single one can be wrong
   // after the batteries were out the gauge starts again at 0 % whatever they hold: "empty" needs a low voltage as well
-  bool low = PMU.getBattVoltage() < 3500;
+  uint16_t mv = PMU.getBattVoltage();  // 0: not read
+  bool low = mv && mv < 3500;
   if(PMU.isBatteryConnect() && !PMU.isCharging()){
     int pcnt = PMU.getBatteryPercent();
     if(pcnt != 0 || !low) zeros = 0;

@@ -2,7 +2,7 @@
 #define CONF_APP_H
 
 #define SLAVE_ADDRESS      0x1F
-#define FW_VERSION         0x22  // upstream is at 0x17
+#define FW_VERSION         0x23  // upstream is at 0x17
 #define FIFO_SIZE        31
 
 #define INT_DURATION_MS  1

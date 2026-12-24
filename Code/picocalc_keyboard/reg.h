@@ -65,6 +65,7 @@ enum reg_id
 #define RAIL_KEY_BL     (1 << 5)
 
 #define CHG_MA          0x1f     // 1-8: 25 mA each, 9-16: 300-1000 mA by 100; write 0: as it is
+#define CHG_1300        19       // reserved in the datasheet, but what this AXP2101 starts with: 1.3-1.4 A measured
 // bits 5-6: up to 4.2, 4.1 or 4.0 V; write 3: as it is. The PMU keeps both while it has a battery, even switched off
 #define CHG_PAUSE       (1 << 7)
 

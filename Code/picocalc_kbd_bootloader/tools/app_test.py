@@ -456,8 +456,14 @@ def main():
     for v in range(256):
         c.write(0x94, v)
         c.ms(12)
-        assert p[0x62] <= 16 and 1 <= p[0x64] <= 3, v
-    check('no value sets more than 1000 mA or 4.2 V', True)
+        assert (p[0x62] <= 16 or p[0x62] == 19) and 1 <= p[0x64] <= 3, v
+    check('no value sets more than 1000 mA (but for 1300, the factory value) or 4.2 V', True)
+    c.write(0x94, 0x13)
+    c.ms(30)
+    check('1300 mA', p[0x62] == 19 and c.r(0x14) == b'\x14\x13', (p[0x62], c.r(0x14)))
+    c.write(0x94, 0x14)
+    c.ms(30)
+    check('a code above it: refused', p[0x62] == 19, p[0x62])
     p[0x64] = 4
     c.ms(2100)
     check('a limit set elsewhere shows as other', c.r(0x14)[1] >> 5 & 3 == 3)
@@ -499,7 +505,7 @@ def main():
     c.ms(50)
     check('power button, short: key 0x91', c.fifo() == [(1, 0x91)] and not c.pmu.off and c.pmu.r[0x49] == 0)
 
-    check('version', c.r(0x01) == b'\x00\x22')
+    check('version', c.r(0x01) == b'\x00\x23')
     check('0x10 reads back', c.r(0x10) == b'\x10\x00')
     c.write(0x90, 3)
     c.ms(30)
