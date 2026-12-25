@@ -143,7 +143,7 @@ static void transition_to(struct list_item * const p_item, const enum key_state 
         const bool ctrl = self.mods[MOD_CTRL];//shortcuts control
         
         if (shift && (chr <'A' || chr >'Z')) {
-          chr = p_entry->symb;  
+          if (p_entry->symb) chr = p_entry->symb;   // none (Space, Backspace, Left, Right, Caps): the key itself, not nothing
         }else if(self.capslock && (chr >= 'A' && chr <= 'Z')){
            //pass
         }

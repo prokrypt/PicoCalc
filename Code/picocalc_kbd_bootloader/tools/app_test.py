@@ -168,7 +168,7 @@ class Chip:
             if image[i:i + 2] == b'\x30\xbf':
                 uc.hook_add(UC_HOOK_CODE, self._wfi, begin=BASE + i, end=BASE + i)
         self.reg, self.odr, self.iser = {}, dict(A=0, B=0, C=0, D=0), [0, 0]
-        self.keys, self.hp, self.sda = set(), 0, 1
+        self.keys, self.btns, self.hp, self.sda = set(), set(), 0, 1     # keys: (column, row), btns: port B pins
         self.cycles = self.slept = 0.0
         self.tick_at, self.load, self.csr, self.ticks = None, 0, 0, 0
         self.exti = 0
@@ -327,6 +327,8 @@ class Chip:
                     o = int(not any(r == n and self.out('C', c) == 0 for c, r in self.keys))
                 elif port == 'C' and n == 9:
                     o = self.pc9
+                elif port == 'B' and n in self.btns:
+                    o = 0
                 elif port == 'B' and n == 9:
                     o = self.sda
                 elif port == 'C' and n == 12:
@@ -496,6 +498,18 @@ def main():
     c.ms(60)
     k = c.fifo()
     check('a key: pressed, released', len(k) == 2 and [s for s, _ in k] == [1, 3] and k[0][1] == k[1][1], k)
+    for name, keys, btns, code in (('Left', set(), {15}, 0xB4), ('Right', set(), {12}, 0xB7), ('Backspace', {(0, 1)}, set(), 8),
+                                   ('Space', {(6, 6)}, set(), 32), ('Up is still PgUp', set(), {13}, 0xD6)):
+        c.btns = {2}
+        c.ms(60)
+        c.keys, c.btns = keys, btns | {2}
+        c.ms(60)
+        c.keys, c.btns = set(), {2}
+        c.ms(60)
+        c.btns = set()
+        c.ms(60)
+        k = [x for x in c.fifo() if x[1] != 0xA2]
+        check('Shift + ' + name, k == [(1, code), (3, code)], k)
     c.write(0x85, 0)
     check('backlight can go to 0', c.r(0x05) == b'\x05\x00')
     c.write(0x85, 200)
