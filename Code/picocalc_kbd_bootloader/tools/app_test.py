@@ -575,6 +575,19 @@ def main():
     c.ms(30)
     check('headphones: amplifiers off', c.out('A', 14) == 0)
     c.hp = 0
+    c.ms(300)
+    check('a short contact is not reported', c.r(0x04) == b'\x00\x00')
+    c.hp = 1
+    c.ms(300)
+    check('headphones reported', c.r(0x04) == b'\x80\x00', c.r(0x04))
+    c.write(0x93, 8)
+    c.ms(30)
+    c.hp = 0
+    c.ms(300)
+    check('kept while their supply is off', c.r(0x04) == b'\x80\x00')
+    c.write(0x93, 0)
+    c.ms(300)
+    check('unplugged', c.r(0x04) == b'\x00\x00' and c.out('A', 14) == 1)
 
     check('0x0E can be asked without switching off', c.r(0x0E) == b'\x0e\x01')
     c.ms(3000)

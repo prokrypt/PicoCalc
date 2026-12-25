@@ -50,6 +50,7 @@ enum reg_id
 
 #define KEY_CAPSLOCK    (1 << 5)
 #define KEY_NUMLOCK     (1 << 6)
+#define KEY_PHONES      (1 << 7) // headphones are plugged in
 #define KEY_COUNT_MASK    0x1F  //0x1F == 31
 
 #define PWR_AMP_OFF     (1 << 0) // speaker amplifiers off

@@ -23,7 +23,7 @@ bool pmu_online = 0;
 uint8_t pmu_status = 0;
 uint8_t keycb_start = 0;
 
-uint8_t head_phone_status=LOW;
+static volatile uint8_t head_phone_status = LOW;  // debounced; REG_ID_KEY reports it
 
 XPowersPMU PMU;
 
@@ -219,6 +219,7 @@ void receiveEvent(int howMany) {
       write_buffer[0] = fifo_count();
       write_buffer[0] |= keyboard_get_numlock()  ? KEY_NUMLOCK  : 0x00;
       write_buffer[0] |= keyboard_get_capslock() ? KEY_CAPSLOCK : 0x00;
+      write_buffer[0] |= head_phone_status ? KEY_PHONES : 0x00;
     }break;
     case REG_ID_C64_MTX:{
       write_buffer[0] = reg;
@@ -742,15 +743,13 @@ void check_hp_det(){
   int v = digitalRead(PC12);
   pinMode(PA14, OUTPUT);  // upstream e36ee96, for the CKS32 clone
   if(v == HIGH) {
-    if( head_phone_status != v ) {
-      Serial1.println("HeadPhone detected");
-    }
     digitalWrite(PA14,LOW);
   }else{
     digitalWrite(PA14, reg_is_bit_set(REG_ID_PWR, PWR_AMP_OFF) ? LOW : HIGH);
   }
-  head_phone_status = v;
-  
+  static uint8_t passes = 0;
+  if (v == head_phone_status || reg_is_bit_set(REG_ID_RAIL, RAIL_PHONES)) passes = 0;  // no pull-up: says nothing
+  else if (++passes >= 10) head_phone_status = v;  // about 0.1 s
 }
 
 // REG_ID_PWR's wake line
