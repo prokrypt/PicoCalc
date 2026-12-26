@@ -131,6 +131,17 @@ static void event(uint8_t n) {
   if (reg_is_bit_set(REG_ID_EVT, 1 << n)) key_cb(KEY_EVENT + n, KEY_STATE_PRESSED);
 }
 
+static volatile unsigned long loop_at = 0;  // 0: setup() isn't through
+
+// Every ms, above the I2C interrupts. In some states after a disturbed transfer the HAL leaves an event unanswered: its
+// interrupt comes back at once, for good, and loop() gets no time. Without the interrupt loop() goes on to check_i2c().
+extern "C" void osSystickHandler(void) {
+  if (loop_at && millis() - loop_at > 500) {
+    CLEAR_BIT(I2C1->CR2, I2C_CR2_ITEVTEN | I2C_CR2_ITBUFEN | I2C_CR2_ITERREN);
+    CLEAR_BIT(I2C2->CR2, I2C_CR2_ITEVTEN | I2C_CR2_ITBUFEN | I2C_CR2_ITERREN);
+  }
+}
+
 static volatile unsigned long i2c_ok_at = 0;  // the slave was idle or transferring
 
 void receiveEvent(int howMany) {
@@ -248,6 +259,10 @@ void receiveEvent(int howMany) {
       write_buffer[0] = mv >> 8;
       write_buffer[1] = mv;
     }break;
+    case REG_ID_FAULT: {
+      write_buffer[0] = reg;
+      write_buffer[1] = reg_get_value(REG_ID_FAULT);
+    } break;
     case REG_ID_KEY: {
       write_buffer[0] = fifo_count();
       write_buffer[0] |= keyboard_get_numlock()  ? KEY_NUMLOCK  : 0x00;
@@ -299,6 +314,8 @@ static void check_i2c() {
   if (!down && !deaf && !(I2C1->SR2 & I2C_SR2_BUSY)) {
     i2c_ok_at = millis();
   } else if (!down && millis() - i2c_ok_at > (deaf ? 20 : 1000)) {
+    const uint8_t n = reg_get_value(REG_ID_FAULT);
+    if ((n & 0x7F) < 0x7F) reg_set_value(REG_ID_FAULT, n + 1);
     Wire.end();
     pinMode(PB8, INPUT_PULLUP);
     pinMode(PB9, INPUT_PULLUP);
@@ -656,9 +673,15 @@ void setup() {
   // PA13/PA14 start as debug pins; on some chips the core's own release fails: no speakers (upstream issue 51)
   __HAL_RCC_AFIO_CLK_ENABLE();
   __HAL_AFIO_REMAP_SWJ_DISABLE();
+  // The module gets a power cycle, but not when only this chip hung: it goes on running
+  const bool watchdog = RCC->CSR & RCC_CSR_IWDGRSTF;
+  RCC->CSR |= RCC_CSR_RMVF;
+  __HAL_RCC_GPIOA_CLK_ENABLE();
+  if (watchdog) GPIOA->BSRR = GPIO_BSRR_BS13;
   pinMode(PA13, OUTPUT);  // pico enable
-  digitalWrite(PA13, LOW);
+  if (!watchdog) digitalWrite(PA13, LOW);
   reg_init();
+  if (watchdog) reg_set_value(REG_ID_FAULT, 0x80);
   
   delay(1);
 
@@ -820,6 +843,7 @@ void check_wake_line() {
 }
 
 void loop() {
+  loop_at = millis();
   check_pmu_int();
   check_i2c();
   keyboard_process();

@@ -43,7 +43,15 @@ uint8_t kbd_boot_flags(void) {
 }
 
 void kbd_boot_poll(void) {
-  IWDG->KR = 0xAAAA;  // feed; harmless when the bootloader didn't start the watchdog
+  static bool watched = false;
+  if (!watched) {  // 4 s, as the bootloader's iwdg_start()
+    IWDG->KR = 0xCCCC;
+    IWDG->KR = 0x5555;
+    IWDG->PR = 4;
+    IWDG->RLR = 2500;
+    watched = true;
+  }
+  IWDG->KR = 0xAAAA;
 
   if (!trial_confirmed && millis() > TRIAL_CONFIRM_MS) {
     bkp_enable();

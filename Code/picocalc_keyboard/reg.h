@@ -37,6 +37,7 @@ enum reg_id
   REG_ID_HOLD = 0x1D, // a key held n * 10 ms counts as held
   REG_ID_REPEAT = 0x1E, // and is sent again every n * 10 ms
   REG_ID_FADE = 0x1F, // both backlights go to a new value in n * 10 ms, 0: at once
+  REG_ID_FAULT = 0x20, // times the I2C slave had to be restarted (0-127), bit 7: the watchdog has restarted this chip; read only
   REG_ID_LAST,
 };
 

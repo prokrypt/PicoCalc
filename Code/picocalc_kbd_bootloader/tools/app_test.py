@@ -176,7 +176,7 @@ class Chip:
         self.pmu = PMU()
         self.i1, self.i2 = I2C(), I2C(self.pmu)
         self.pc9 = 1
-        self.reset = False
+        self.reset, self.fed = False, None
         sp, pc = struct.unpack('<II', image[:8])
         uc.reg_write(UC_ARM_REG_SP, sp)
         self.pc = pc | 1
@@ -366,6 +366,8 @@ class Chip:
             self.exti &= ~v
         elif a == 0x40021010 and v >> 21 & 1:   # RCC resets I2C1
             self.i1.__init__()
+        elif a == 0x40003000 and v == 0xAAAA:
+            self.fed = self.ticks
         else:
             assert not 0x40022000 <= a < 0x40022400 or a == 0x40022000, 'flash controller written: %08x' % a
             self.reg[a] = v
@@ -424,6 +426,15 @@ def booted(image):
 def main():
     image = open(sys.argv[1], 'rb').read()
     c = booted(image)
+    check('watchdog: 4 s, fed all the time', (c.reg[0x40003004], c.reg[0x40003008]) == (4, 2500) and c.ticks - c.fed < 30)
+    check('no fault so far', c.r(0x20) == b'\x20\x00', c.r(0x20))
+    w = Chip(image)
+    w.reg[0x40021024] = 1 << 29
+    low = []
+    while w.ticks < 1500:
+        w.step()
+        low.append(w.out('A', 13) == 0)
+    check('restarted by the watchdog: the module keeps its power', not any(low) and w.out('A', 13) == 1 and w.r(0x20) == b'\x20\x80', w.r(0x20))
     check('SysTick counts ms at 8 MHz', c.load == 7999, c.load)
     check('8 MHz: PLL off, HSI is the clock', not c.reg.get(0x40021000, 0) >> 24 & 1 and not c.reg.get(0x40021004, 0) & 3)
     check('amplifiers and LED on after a reset, wake line not driven',
@@ -598,6 +609,13 @@ def main():
     check('a bus error leaves the I2C slave deaf', not c.i1.cr2 >> 9 & 1 and not c.i1.busy)
     c.ms(150)
     check('which it gets over by itself', c.r(0x0B)[0] == 0x0B)
+    check('and counts', c.r(0x20) == b'\x20\x02', c.r(0x20))
+    c.i1.f['BTF'] = 1                       # an event the HAL doesn't answer: its interrupt comes again and again
+    s = c.slept
+    c.ms(400)
+    check('an interrupt storm stops loop()', c.slept == s)
+    c.ms(400)
+    check('but not for long', c.slept > s and c.r(0x20) == b'\x20\x03', c.r(0x20))
     # events come as keys, only those asked for
     P = c.pmu.r
     P[0x49] |= VBUS_INSERT

@@ -33,6 +33,7 @@ All over I2C at 0x1F: write `[reg | 0x80, value]`, read 2 bytes after writing `[
 | 0x1D HOLD | `[0x1D, n]` | a key counts as held after n * 10 ms (30 after a reset) |
 | 0x1E REPEAT | `[0x1E, n]` | and is sent again every n * 10 ms (10 after a reset; scans are 20 ms apart) |
 | 0x1F FADE | `[0x1F, n]` | both backlights take n * 10 ms to a new value; 0: at once |
+| 0x20 FAULT | `[0x20, n]` | read only: bits 0-6 = how often the I2C slave hung and was restarted, bit 7 = the watchdog has restarted this chip (after 4 s without loop(); registers are at their defaults then) |
 
 All but CHG, INFO, USB, CHG_TIME, BLINK_*, HOLD and REPEAT are 0 after a reset, which is how the firmware behaved before.
 
