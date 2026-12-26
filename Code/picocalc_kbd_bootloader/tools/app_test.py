@@ -66,11 +66,11 @@ class I2C:
     def __init__(self, dev=None):
         self.dev = dev
         self.cr1 = self.cr2 = self.oar1 = self.ccr = 0
-        self.f = dict(SB=0, ADDR=0, BTF=0, STOPF=0, RXNE=0, TXE=0, AF=0)
+        self.f = dict(SB=0, ADDR=0, BTF=0, STOPF=0, RXNE=0, TXE=0, BERR=0, AF=0)
         self.tra = self.busy = self.msl = False
         self.rx, self.tx, self.sr1_read = [], None, False
 
-    BITS = dict(SB=0, ADDR=1, BTF=2, STOPF=4, RXNE=6, TXE=7, AF=10)
+    BITS = dict(SB=0, ADDR=1, BTF=2, STOPF=4, RXNE=6, TXE=7, BERR=8, AF=10)
 
     def ev(self):
         f = self.f
@@ -78,7 +78,7 @@ class I2C:
                                       self.cr2 >> 10 & 1 and (f['RXNE'] or f['TXE']))
 
     def er(self):
-        return self.cr2 >> 8 & 1 and self.f['AF']
+        return self.cr2 >> 8 & 1 and (self.f['AF'] or self.f['BERR'])
 
     def read(self, o):
         f = self.f
@@ -593,6 +593,11 @@ def main():
     c.sda = 1
     c.ms(50)
     check('a hung I2C slave comes back', not c.i1.busy and c.r(0x0B)[0] == 0x0B)
+    c.i1.f['BERR'] = 1
+    c.run_isrs()
+    check('a bus error leaves the I2C slave deaf', not c.i1.cr2 >> 9 & 1 and not c.i1.busy)
+    c.ms(150)
+    check('which it gets over by itself', c.r(0x0B)[0] == 0x0B)
     # events come as keys, only those asked for
     P = c.pmu.r
     P[0x49] |= VBUS_INSERT

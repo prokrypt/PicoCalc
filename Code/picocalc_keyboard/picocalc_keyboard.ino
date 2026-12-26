@@ -131,7 +131,10 @@ static void event(uint8_t n) {
   if (reg_is_bit_set(REG_ID_EVT, 1 << n)) key_cb(KEY_EVENT + n, KEY_STATE_PRESSED);
 }
 
+static volatile unsigned long i2c_ok_at = 0;  // the slave was idle or transferring
+
 void receiveEvent(int howMany) {
+  i2c_ok_at = millis();
   uint8_t rcv_data[2];  // max size 2, protocol defined
   uint8_t rcv_idx;
 
@@ -272,6 +275,7 @@ void receiveEvent(int howMany) {
 
 //-this is after receiveEvent-------------------------------
 void requestEvent() {
+  i2c_ok_at = millis();
   if (write_buffer_len > 0 && write_buffer_len <= sizeof(write_buffer)) {
     Wire.write(write_buffer,write_buffer_len );
   } else {
@@ -288,12 +292,13 @@ static void i2c_begin() {
 }
 
 // The slave can hang with BUSY set after a disturbed transfer. The longest real one (C64 matrix at 10 kHz) takes 12 ms.
+// After a bus error the HAL leaves it deaf: event interrupt off, held in reset.
 static void check_i2c() {
-  static unsigned long idle_at = 0;
   static bool down = false;
-  if (!down && !(I2C1->SR2 & I2C_SR2_BUSY)) {
-    idle_at = millis();
-  } else if (!down && millis() - idle_at > 1000) {
+  const bool deaf = !(I2C1->CR2 & I2C_CR2_ITEVTEN) || (I2C1->CR1 & (I2C_CR1_ACK | I2C_CR1_SWRST)) != I2C_CR1_ACK;
+  if (!down && !deaf && !(I2C1->SR2 & I2C_SR2_BUSY)) {
+    i2c_ok_at = millis();
+  } else if (!down && millis() - i2c_ok_at > (deaf ? 20 : 1000)) {
     Wire.end();
     pinMode(PB8, INPUT_PULLUP);
     pinMode(PB9, INPUT_PULLUP);
@@ -301,7 +306,7 @@ static void check_i2c() {
   } else if (down && digitalRead(PB8) && digitalRead(PB9)) {  // Wire.begin() clocks SCL push-pull if someone else holds SDA
     i2c_begin();
     down = false;
-    idle_at = millis();
+    i2c_ok_at = millis();
   }
 }
 
