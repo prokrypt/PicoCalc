@@ -31,6 +31,7 @@ enum reg_id
   REG_ID_CHG_TIME = 0x17, // charging gives up after: 4-7 = 5, 8, 12, 20 hours, 0-3: never; kept like CHG
   REG_ID_BLINK_ON = 0x18, // the indicator LED's blinking: 10 ms steps on
   REG_ID_BLINK_T = 0x19, // out of every n * 100 ms, 0: off all the time
+  REG_ID_BLINK_N = 0x1A, // so many times, then the LED mode from before; 0: no end
   REG_ID_LAST,
 };
 

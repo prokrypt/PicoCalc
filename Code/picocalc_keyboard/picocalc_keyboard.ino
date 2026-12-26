@@ -47,6 +47,8 @@ static int current_bat_pcnt = 0;
 static volatile uint16_t bat_mv = 0;
 static volatile uint8_t off_secs = 0;  // REG_ID_OFF: power off this long after off_at, 0: don't; OFF_RESTART: and on again
 static volatile bool chg_set = false;  // REG_ID_CHG written, not passed on yet
+volatile uint32_t blink_at = 0;        // REG_ID_LED: LED_BLINK_1HZ was written
+volatile uint8_t blink_before = LED_AUTO;  // and replaced this
 static volatile bool field_set[2];     // the same for REG_ID_USB, REG_ID_CHG_TIME
 static uint8_t info[9];                // REG_ID_INFO
 static volatile unsigned long off_at = 0;
@@ -207,7 +209,13 @@ void receiveEvent(int howMany) {
     case REG_ID_RAIL:
     case REG_ID_BLINK_ON:
     case REG_ID_BLINK_T:
+    case REG_ID_BLINK_N:
     case REG_ID_LED: {
+      if (is_write && reg == REG_ID_LED && (rcv_data[1] & 15) == LED_BLINK_1HZ) {
+        uint8_t was = reg_get_value(REG_ID_LED) & 15;
+        if (was != LED_BLINK_1HZ) blink_before = was;
+        blink_at = millis();
+      }
       if (is_write) reg_set_value((enum reg_id)reg, rcv_data[1]);
       write_buffer[0] = reg;
       write_buffer[1] = reg_get_value((enum reg_id)reg);

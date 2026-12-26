@@ -557,6 +557,12 @@ def main():
     check('100 ms every 0.5 s', n == 10 and 900 <= t <= 1150, (n, t))
     c.write(0x99, 0)
     check('0: off', flashes(500) == (0, 0) or flashes(500) == (0, 0))
+    c.write(0x92, 0x32)
+    c.ms(30)
+    for r, v in (0x98, 10), (0x99, 3), (0x9A, 3), (0x92, 0x33):
+        c.write(r, v)
+    check('3 times, then on again as before', c.out('C', 13) == 0 and flashes(890)[0] == 3 and flashes(500)[1] >= 480 and c.r(0x12) == b'\x12\x32', c.r(0x12))
+    c.write(0x9A, 0)
     c.write(0x92, 0x12)
     c.pmu.r[0xA4] = 15
     c.ms(2500)

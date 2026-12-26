@@ -2,6 +2,8 @@
 
 
 static uint8_t led_auto = LOW;     // what this firmware wants, unless REG_ID_LED says otherwise; PC13 low is on
+extern volatile uint32_t blink_at;
+extern volatile uint8_t blink_before;
 static uint8_t chg_auto = XPOWERS_CHG_LED_CTRL_CHG;
 
 void led_apply() {
@@ -10,8 +12,15 @@ void led_apply() {
   uint8_t led = reg_get_value(REG_ID_LED) & 15, chg = reg_get_value(REG_ID_LED) >> 4;
 
   if (led == LED_BLINK_1HZ) {
-    uint8_t t = reg_get_value(REG_ID_BLINK_T);
-    led = t && millis() % (t * 100UL) < reg_get_value(REG_ID_BLINK_ON) * 10UL ? LED_ON : LED_OFF;
+    noInterrupts();  // a write in between would be lost
+    uint32_t every = reg_get_value(REG_ID_BLINK_T) * 100UL, ms = millis() - blink_at;
+    uint8_t n = reg_get_value(REG_ID_BLINK_N);
+    led = every && ms % every < reg_get_value(REG_ID_BLINK_ON) * 10UL ? LED_ON : LED_OFF;
+    if (n && ms >= n * every) {
+      led = blink_before;
+      reg_set_value(REG_ID_LED, (reg_get_value(REG_ID_LED) & 0xf0) | led);
+    }
+    interrupts();
   }
   digitalWrite(PC13, led == LED_OFF ? HIGH : led == LED_ON ? LOW : led_auto);
   if (chg_auto == XPOWERS_CHG_LED_BLINK_4HZ) chg = LED_AUTO;  // the last battery warning always shows
