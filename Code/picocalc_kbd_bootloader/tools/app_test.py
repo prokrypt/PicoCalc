@@ -541,6 +541,22 @@ def main():
     c.write(0x92, 0x31)
     c.ms(2500)
     check('LEDs: indicator off, charge LED blinks, and both stay so', c.out('C', 13) == 1 and chg() != auto and c.r(0x12) == b'\x12\x31')
+    def flashes(ms):
+        n = t = was = 0
+        for _ in range(ms // 5):
+            c.ms(5)
+            on = c.out('C', 13) == 0
+            n, t, was = n + (on and not was), t + 5 * on, on
+        return n, t
+    c.write(0x92, 0x33)
+    n, t = flashes(10000)
+    check('indicator blinks by itself: 50 ms every 2 s', n == 5 and 200 <= t <= 320 and (c.r(0x18), c.r(0x19)) == (b'\x18\x05', b'\x19\x14'), (n, t))
+    c.write(0x98, 10)
+    c.write(0x99, 5)
+    n, t = flashes(5000)
+    check('100 ms every 0.5 s', n == 10 and 900 <= t <= 1150, (n, t))
+    c.write(0x99, 0)
+    check('0: off', flashes(500) == (0, 0) or flashes(500) == (0, 0))
     c.write(0x92, 0x12)
     c.pmu.r[0xA4] = 15
     c.ms(2500)

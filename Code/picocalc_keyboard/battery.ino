@@ -9,6 +9,10 @@ void led_apply() {
   static uint8_t chg_now = 0xff;
   uint8_t led = reg_get_value(REG_ID_LED) & 15, chg = reg_get_value(REG_ID_LED) >> 4;
 
+  if (led == LED_BLINK_1HZ) {
+    uint8_t t = reg_get_value(REG_ID_BLINK_T);
+    led = t && millis() % (t * 100UL) < reg_get_value(REG_ID_BLINK_ON) * 10UL ? LED_ON : LED_OFF;
+  }
   digitalWrite(PC13, led == LED_OFF ? HIGH : led == LED_ON ? LOW : led_auto);
   if (chg_auto == XPOWERS_CHG_LED_BLINK_4HZ) chg = LED_AUTO;  // the last battery warning always shows
   chg = chg_modes[chg <= LED_BLINK_4HZ ? chg : LED_AUTO];

@@ -41,5 +41,7 @@ void reg_init(void)
   regs[REG_ID_FRQ] = 5;
   regs[REG_ID_BKL] = 32;
   regs[REG_ID_BK2] = 0;
+  regs[REG_ID_BLINK_ON] = 5;
+  regs[REG_ID_BLINK_T] = 20;
   regs[REG_ID_BAT] = 0xff; //default .no battery 
 }

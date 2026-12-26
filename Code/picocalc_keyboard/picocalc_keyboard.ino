@@ -205,6 +205,8 @@ void receiveEvent(int howMany) {
       // fall through
     case REG_ID_PWR:
     case REG_ID_RAIL:
+    case REG_ID_BLINK_ON:
+    case REG_ID_BLINK_T:
     case REG_ID_LED: {
       if (is_write) reg_set_value((enum reg_id)reg, rcv_data[1]);
       write_buffer[0] = reg;
