@@ -593,6 +593,93 @@ def main():
     c.sda = 1
     c.ms(50)
     check('a hung I2C slave comes back', not c.i1.busy and c.r(0x0B)[0] == 0x0B)
+    # events come as keys, only those asked for
+    P = c.pmu.r
+    P[0x49] |= VBUS_INSERT
+    c.ms(60)
+    check('no event unasked', c.fifo() == [])
+    c.write(0x9B, 0xFF)
+    for r, b, n in (0x49, 0x80, 0), (0x49, 0x40, 1), (0x49, 0x20, 2), (0x49, 0x10, 3), (0x4A, 0x08, 4), (0x4A, 0x10, 5):
+        P[r] |= b
+        c.ms(60)
+        k = c.fifo()
+        check('event %d' % n, k == [(1, 0xE0 + n)], k)
+    c.write(0x90, 2)
+    c.hp = 1
+    c.ms(300)
+    line = c.out('C', 10)
+    k = c.fifo()
+    c.hp = 0
+    c.ms(300)
+    k += c.fifo()
+    check('headphones in and out, and events pull the wake line', k == [(1, 0xE6), (1, 0xE7)] and line == 0, (k, line))
+    c.write(0x90, 0)
+    c.write(0x9B, 0)
+
+    def pmu(n):
+        c.write(0x9C, n)
+        c.write(0x1C)
+        early = c.read(3)
+        c.ms(30)
+        c.write(0x1C)
+        return early, c.read(3)
+    check('any power chip register, 0xFF until it is read', pmu(0xA4) == (bytes((0x1C, 0xFF, 0)), bytes((0x1C, 0xA4, P[0xA4]))), pmu(0xA4))
+    before = bytes(P)
+    [pmu(n) for n in range(255)]
+    check('reading them all changes none', bytes(P) == before)
+
+    # hold time, repeat, debounce
+    def hold(ms):
+        c.keys = {(4, 0)}           # F1: held is a state of its own
+        c.ms(ms)
+        c.keys = set()
+        c.ms(100)
+        return [x for x, _ in c.fifo()]
+    k = hold(290), hold(1000)
+    check('held after 0.3 s, again every 0.12 s', k[0] == [1, 3] and k[1][:2] == [1, 2] and k[1].count(2) in (6, 7), k)
+    c.write(0x9D, 80)
+    c.write(0x9E, 4)
+    k = hold(700), hold(1000)
+    check('after 0.8 s, every 40 ms (seen by the next scan)', k[0] == [1, 3] and k[1].count(2) in (4, 5, 6), k)
+    c.write(0x9D, 30)
+    c.write(0x9E, 10)
+    c.write(0x86, 50)
+    k = hold(30), hold(120)
+    c.keys = {(4, 0)}
+    c.ms(150)
+    c.keys = set()
+    c.ms(25)
+    c.keys = {(4, 0)}
+    c.ms(100)
+    c.keys = set()
+    c.ms(200)
+    k += c.fifo(),
+    check('debounce 50 ms: a short contact is none, a short gap neither', k == ([], [1, 3], [(1, 0x81), (3, 0x81)]), k)
+    c.write(0x86, 0)
+
+    # backlights: compare registers of the PWM timers (PA8 = TIM1 channel 1, PC8 = TIM3 channel 3)
+    lcd, kbd = lambda: c.reg.get(0x40012C34, 0), lambda: c.reg.get(0x4000043C, 0)
+    c.write(0x85, 0)
+    c.write(0x8A, 0)
+    c.ms(30)
+    check('light at once', (lcd(), kbd()) == (0, 0), (lcd(), kbd()))
+    c.write(0x85, 200)
+    c.ms(30)
+    full = lcd()
+    c.write(0x9F, 50)
+    c.write(0x85, 0)
+    c.write(0x8A, 200)
+    seen = []
+    for _ in range(11):
+        c.ms(50)
+        seen.append((lcd(), kbd()))
+    l, b = zip(*seen)
+    check('0.5 s of fading, down and up', l[-1] == 0 and abs(b[-1] - full) <= 1 and 0.35 < l[4] / full < 0.65 and 0.35 < b[4] / full < 0.65
+          and list(l) == sorted(l, reverse=True) and list(b) == sorted(b) and c.r(0x05) == b'\x05\x00', (full, seen))
+    c.write(0x9F, 0)
+    c.write(0x8A, 0)
+    c.write(0x85, 200)
+
     c.hp = 1
     c.ms(30)
     check('headphones: amplifiers off', c.out('A', 14) == 0)

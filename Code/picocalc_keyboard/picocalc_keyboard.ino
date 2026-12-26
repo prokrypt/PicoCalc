@@ -50,6 +50,8 @@ static volatile bool chg_set = false;  // REG_ID_CHG written, not passed on yet
 volatile uint32_t blink_at = 0;        // REG_ID_LED: LED_BLINK_1HZ was written
 volatile uint8_t blink_before = LED_AUTO;  // and replaced this
 static volatile bool field_set[2];     // the same for REG_ID_USB, REG_ID_CHG_TIME
+static volatile bool pmu_ask = false;  // REG_ID_PMU: read power chip register pmu_num
+static volatile uint8_t pmu_num, pmu_got[2] = {0xff, 0};
 static uint8_t info[9];                // REG_ID_INFO
 static volatile unsigned long off_at = 0;
 
@@ -125,6 +127,10 @@ static void key_cb(char key, enum key_state state) {
   //Serial1.println(key);
 }
 
+static void event(uint8_t n) {
+  if (reg_is_bit_set(REG_ID_EVT, 1 << n)) key_cb(KEY_EVENT + n, KEY_STATE_PRESSED);
+}
+
 void receiveEvent(int howMany) {
   uint8_t rcv_data[2];  // max size 2, protocol defined
   uint8_t rcv_idx;
@@ -161,7 +167,6 @@ void receiveEvent(int howMany) {
     case REG_ID_BKL: {
       if (is_write) {
         reg_set_value(REG_ID_BKL, rcv_data[1]);
-        lcd_backlight_update_reg();
       }
       write_buffer[0] = reg;
       write_buffer[1] = reg_get_value(REG_ID_BKL);
@@ -169,7 +174,6 @@ void receiveEvent(int howMany) {
     case REG_ID_BK2: {
       if (is_write) {
         reg_set_value(REG_ID_BK2, rcv_data[1]);
-        kbd_backlight_update_reg();
       }
       write_buffer[0] = reg;
       write_buffer[1] = reg_get_value(REG_ID_BK2);
@@ -198,6 +202,17 @@ void receiveEvent(int howMany) {
       memcpy(write_buffer + 1, info, sizeof(info));
       write_buffer_len = 10;
     }break;
+    case REG_ID_PMU: {
+      if (is_write) {
+        pmu_num = rcv_data[1];
+        pmu_ask = true;
+        pmu_got[0] = 0xff;
+      }
+      write_buffer[0] = reg;
+      write_buffer[1] = pmu_got[0];
+      write_buffer[2] = pmu_got[1];
+      write_buffer_len = 3;
+    }break;
     case REG_ID_CHG:
       if (is_write) chg_set = true;
       // fall through
@@ -206,6 +221,11 @@ void receiveEvent(int howMany) {
       if (is_write && reg != REG_ID_CHG) field_set[reg == REG_ID_CHG_TIME] = true;
       // fall through
     case REG_ID_PWR:
+    case REG_ID_DEB:
+    case REG_ID_EVT:
+    case REG_ID_HOLD:
+    case REG_ID_REPEAT:
+    case REG_ID_FADE:
     case REG_ID_RAIL:
     case REG_ID_BLINK_ON:
     case REG_ID_BLINK_T:
@@ -398,6 +418,19 @@ static void fields_apply(bool poll) {
   }
 }
 
+static void pmu_read() {
+  if (!pmu_ask) return;
+  pmu_ask = false;
+  uint8_t n = pmu_num;
+  int v = PMU.readRegister(n);
+  noInterrupts();
+  if (!pmu_ask && v >= 0) {
+    pmu_got[0] = n;
+    pmu_got[1] = v;
+  }
+  interrupts();
+}
+
 static void info_update() {
   uint16_t usb = PMU.getVbusVoltage(), sys = PMU.getSystemVoltage();
   int t = 22 + (7274 - (PMU.readRegister(0x3c) << 8 | PMU.readRegister(0x3d))) / 20;  // getTemperature(), without the float code
@@ -428,6 +461,7 @@ void check_pmu_int() {
   if (off) power_off(secs & OFF_RESTART);
 
   rails_apply();
+  pmu_read();
   bool poll = time_uptime_ms() - run_time > 2000;
   charge_apply(poll);
   fields_apply(poll);
@@ -492,9 +526,11 @@ void check_pmu_int() {
     }
     if (PMU.isVbusInsertIrq()) {
       Serial1.println("isVbusInsert");
+      event(EVT_USB_IN);
     }
     if (PMU.isVbusRemoveIrq()) {
       Serial1.println("isVbusRemove");
+      event(EVT_USB_OUT);
       stop_chg();
     }
     if (PMU.isBatInsertIrq()) {
@@ -507,11 +543,13 @@ void check_pmu_int() {
       }
       current_bat_pcnt = pcnt;
       Serial1.println("isBatInsert");
+      event(EVT_BAT_IN);
     }
     if (PMU.isBatRemoveIrq()) {
       pmu_status = 0xff;
       current_bat_pcnt = 0;
       Serial1.println("isBatRemove");
+      event(EVT_BAT_OUT);
       stop_chg();
     }
 
@@ -572,6 +610,7 @@ void check_pmu_int() {
       current_bat_pcnt = pcnt;
       pmu_status = bitClear(pcnt, 7);
       Serial1.println("isBatChagerDone");
+      event(EVT_CHG_DONE);
       stop_chg();
     }
     if (PMU.isBatChagerStartIrq()) {
@@ -583,6 +622,7 @@ void check_pmu_int() {
       current_bat_pcnt = pcnt;
       pmu_status = bitSet(pcnt, 7);
       Serial1.println("isBatChagerStart");
+      event(EVT_CHG_START);
       if(PMU.isBatteryConnect()) {
         start_chg();
       }
@@ -681,7 +721,7 @@ void setup() {
 
   keyboard_init();
   keyboard_set_key_callback(key_cb);
-  lcd_backlight_update_reg();
+  backlight_apply();
   
   digitalWrite(PA13, HIGH);
 
@@ -759,7 +799,10 @@ void check_hp_det(){
   }
   static uint8_t passes = 0;
   if (v == head_phone_status || reg_is_bit_set(REG_ID_RAIL, RAIL_PHONES)) passes = 0;  // no pull-up: says nothing
-  else if (++passes >= 10) head_phone_status = v;  // about 0.1 s
+  else if (++passes >= 10) {  // about 0.1 s
+    head_phone_status = v;
+    event(v ? EVT_PHONES_IN : EVT_PHONES_OUT);
+  }
 }
 
 // REG_ID_PWR's wake line
@@ -778,6 +821,7 @@ void loop() {
   check_hp_det();
   check_wake_line();
   led_apply();
+  backlight_apply();
   kbd_boot_poll();
   idle(10);
 }

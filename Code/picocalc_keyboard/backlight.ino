@@ -1,16 +1,25 @@
 
 #include "backlight.h"
 
-void lcd_backlight_update_reg() {
-
-  uint8_t val;
-
-  val = reg_get_value(REG_ID_BKL);
-  val = val & 0xff;
-  
-  analogWriteFrequency(10000);
-  analogWrite(PA8, val);
-
+// Both backlights follow their registers from loop(), in REG_ID_FADE's time
+void backlight_apply() {
+  static struct { const uint8_t pin; const enum reg_id reg; int16_t now, from, to; uint32_t since; } lights[] = {
+    {PA8, REG_ID_BKL, -1, 0, 0, 0}, {PC8, REG_ID_BK2, -1, 0, 0, 0}};
+  const uint32_t fade = reg_get_value(REG_ID_FADE) * 10u;
+  for (auto &l : lights) {
+    const uint8_t to = reg_get_value(l.reg);
+    if (to != l.to) {
+      l.from = l.now < 0 ? to : l.now;
+      l.to = to;
+      l.since = millis();
+    }
+    const uint32_t t = millis() - l.since;
+    const int16_t v = l.now < 0 || t >= fade ? to : l.from + (l.to - l.from) * (int32_t)t / (int32_t)fade;
+    if (v == l.now) continue;
+    l.now = v;
+    analogWriteFrequency(10000);
+    analogWrite(l.pin, v);
+  }
 }
 
 void lcd_backlight_update(int v) {
@@ -31,22 +40,7 @@ void lcd_backlight_update(int v) {
           val >>= 1;
         }
     }
-
-    analogWriteFrequency(10000);
-    analogWrite(PA8, val);
     reg_set_value(REG_ID_BKL, val);
-}
-
-void kbd_backlight_update_reg(){
-
-  uint8_t val;
-
-  val = reg_get_value(REG_ID_BK2);
-  val = val & 0xff;
-
-  analogWriteFrequency(10000); 
-  analogWrite(PC8, val);
-
 }
 
 void kbd_backlight_update_offset(){
@@ -60,8 +54,5 @@ void kbd_backlight_update_offset(){
     val = 0;
   else if(val >128)
     val = 255;
- 
-  analogWriteFrequency(10000); 
-  analogWrite(PC8, val);  
   reg_set_value(REG_ID_BK2,val);
 }

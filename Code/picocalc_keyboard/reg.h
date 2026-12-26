@@ -11,7 +11,7 @@ enum reg_id
   REG_ID_INT = 0x03, // interrupt status
   REG_ID_KEY = 0x04, // key status
   REG_ID_BKL = 0x05, // backlight
-  REG_ID_DEB = 0x06, // debounce cfg
+  REG_ID_DEB = 0x06, // a key counts as pressed or released once it was so for n ms, 0: at the first scan (every 20 ms)
   REG_ID_FRQ = 0x07, // poll freq cfg
   REG_ID_RST = 0x08, // reset
   REG_ID_FIF = 0x09, // fifo
@@ -32,6 +32,11 @@ enum reg_id
   REG_ID_BLINK_ON = 0x18, // the indicator LED's blinking: 10 ms steps on
   REG_ID_BLINK_T = 0x19, // out of every n * 100 ms, 0: off all the time
   REG_ID_BLINK_N = 0x1A, // so many times, then the LED mode from before; 0: no end
+  REG_ID_EVT = 0x1B, // EVT_* bits: what comes as key KEY_EVENT + bit, pressed; 0 at reset
+  REG_ID_PMU = 0x1C, // write a power chip register's number, read [0x1C, number, value]; number 0xff: not there yet
+  REG_ID_HOLD = 0x1D, // a key held n * 10 ms counts as held
+  REG_ID_REPEAT = 0x1E, // and is sent again every n * 10 ms
+  REG_ID_FADE = 0x1F, // both backlights go to a new value in n * 10 ms, 0: at once
   REG_ID_LAST,
 };
 
@@ -58,6 +63,15 @@ enum reg_id
 
 #define PWR_AMP_OFF     (1 << 0) // speaker amplifiers off
 #define PWR_WAKE_LINE   (1 << 1) // PC10 (the core module's GP9, needs a pull-up there) is low while keys wait in the FIFO
+
+#define EVT_USB_IN      0        // bit numbers
+#define EVT_USB_OUT     1
+#define EVT_BAT_IN      2
+#define EVT_BAT_OUT     3
+#define EVT_CHG_START   4
+#define EVT_CHG_DONE    5
+#define EVT_PHONES_IN   6
+#define EVT_PHONES_OUT  7
 
 #define OFF_RESTART     (1 << 7) // REG_ID_OFF: a power cycle instead, the low bits are the seconds
 

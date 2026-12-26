@@ -29,6 +29,8 @@ struct list_item
     uint32_t hold_start_time;
     uint32_t last_repeat_time;
     enum key_state state;
+    uint32_t raw_since;  // the contact is as in raw since then
+    bool raw, down;      // down: debounced
     bool mods[MOD_LAST];
 };
 
@@ -204,8 +206,15 @@ static void transition_to(struct list_item * const p_item, const enum key_state 
   }
 }
 
-static void next_item_state(struct list_item * const p_item, const bool pressed)
+static void next_item_state(struct list_item * const p_item, const bool raw)
 {
+  if (raw != p_item->raw) {
+    p_item->raw = raw;
+    p_item->raw_since = time_uptime_ms();
+  }
+  if (time_uptime_ms() - p_item->raw_since >= reg_get_value(REG_ID_DEB)) p_item->down = raw;
+  const bool pressed = p_item->down;
+
   switch (p_item->state) {
     case KEY_STATE_IDLE:
       if (pressed) {
@@ -244,11 +253,13 @@ static void next_item_state(struct list_item * const p_item, const bool pressed)
 
         p_item->hold_start_time = time_uptime_ms();
         p_item->last_repeat_time = 0;
+      } else if (!raw) {
+        p_item->p_entry = NULL;  // too short
       }
       break;
 
     case KEY_STATE_PRESSED:
-      if ((time_uptime_ms() - p_item->hold_start_time) > KEY_HOLD_TIME) {
+      if ((time_uptime_ms() - p_item->hold_start_time) > reg_get_value(REG_ID_HOLD) * 10u) {
         transition_to(p_item, KEY_STATE_HOLD);
        } else if(!pressed) {
         transition_to(p_item, KEY_STATE_RELEASED);
@@ -259,8 +270,8 @@ static void next_item_state(struct list_item * const p_item, const bool pressed)
       if (!pressed){       
         transition_to(p_item, KEY_STATE_RELEASED);
       }else{
-      if ((time_uptime_ms() - p_item->hold_start_time) > KEY_HOLD_TIME) {
-          if(time_uptime_ms() - p_item->last_repeat_time > 100) {
+      if ((time_uptime_ms() - p_item->hold_start_time) > reg_get_value(REG_ID_HOLD) * 10u) {
+          if(time_uptime_ms() - p_item->last_repeat_time > reg_get_value(REG_ID_REPEAT) * 10u) {
             transition_to(p_item, KEY_STATE_HOLD);
             p_item->last_repeat_time = time_uptime_ms();
           }
@@ -337,6 +348,7 @@ void keyboard_process(void)
 
         self.list[i].p_entry = &((const struct entry*)kbd_entries)[key_idx];
         self.list[i].state = KEY_STATE_IDLE;
+        self.list[i].raw = self.list[i].down = false;
         next_item_state(&self.list[i], pressed);
 
         break;
@@ -393,6 +405,7 @@ void keyboard_process(void)
 
       self.list[i].p_entry = &((const struct entry*)btn_entries)[b];
       self.list[i].state = KEY_STATE_IDLE;
+      self.list[i].raw = self.list[i].down = false;
       next_item_state(&self.list[i], pressed);
 
       break;

@@ -27,8 +27,14 @@ All over I2C at 0x1F: write `[reg | 0x80, value]`, read 2 bytes after writing `[
 | 0x18 BLINK_ON | `[0x18, n]` | the indicator LED's blinking: on for n * 10 ms (5 after a reset) ... |
 | 0x19 BLINK_T | `[0x19, n]` | ... every n * 100 ms (20 after a reset; 0: stays off) ... |
 | 0x1A BLINK_N | `[0x1A, n]` | ... n times, then the mode from before is back in 0x12; 0: no end |
+| 0x06 DEB | `[0x06, n]` | from here on all from 0x23. Debounce: a key counts as pressed or released once it was so for n ms; 0 (after a reset): at the first scan, one every 20 ms |
+| 0x1B EVT | `[0x1B, bits]` | what comes through the key FIFO, as key 0xE0 + bit in state 1 (so it pulls the wake line too): 0 USB in, 1 out, 2 battery in, 3 out, 4 charging starts, 5 done, 6 headphones in, 7 out |
+| 0x1C PMU | 3 bytes: 0x1C, n, value | n: read that register of the AXP2101 (writing them isn't possible); 0xFF as n: not there yet, takes about 10 ms |
+| 0x1D HOLD | `[0x1D, n]` | a key counts as held after n * 10 ms (30 after a reset) |
+| 0x1E REPEAT | `[0x1E, n]` | and is sent again every n * 10 ms (10 after a reset; scans are 20 ms apart) |
+| 0x1F FADE | `[0x1F, n]` | both backlights take n * 10 ms to a new value; 0: at once |
 
-All but CHG, INFO, USB, CHG_TIME and BLINK_* are 0 after a reset, which is how the firmware behaved before.
+All but CHG, INFO, USB, CHG_TIME, BLINK_*, HOLD and REPEAT are 0 after a reset, which is how the firmware behaved before.
 
 Power button: short press = key 0x91 pressed (as upstream), held 1.5 s = key 0x91 in state 2 (held): the module saves and
 writes OFF; if it does not, everything goes off 5 s later. Held 6 s: the AXP2101 cuts the power by itself. Shift + short press still power-cycles the Pico.

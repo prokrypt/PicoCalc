@@ -1,8 +1,7 @@
 #ifndef BACKLIGHT_H
 #define BACKLIGHT_H
 
-void lcd_backlight_update_reg();
-void kbd_backlight_update_reg();
+void backlight_apply();
 
 void lcd_backlight_update(int);
 

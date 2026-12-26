@@ -58,6 +58,7 @@ enum key_state
 #define KEY_F9 0x89
 #define KEY_F10 0x90
 #define KEY_POWER 0x91  // power button, short press; as upstream
+#define KEY_EVENT 0xE0  // + EVT_*, only if REG_ID_EVT asks for it
 
 typedef void (*key_callback)(char, enum key_state);
 typedef void (*lock_callback)(bool, bool);
@@ -80,6 +81,5 @@ extern bool keyboard_is_shift_held(void);
 #define KEY_LIST_SIZE 10
 
 
-#define KEY_HOLD_TIME 300
 
 #endif
